@@ -439,7 +439,6 @@ export class Brain {
       this.landed = true;
       this.events.push("slap");
     }
-    if (this.move === "sleep" && Math.floor(this.t) !== Math.floor(this.t - dt / move.seconds)) this.events.push("snore");
     if (!move.loop && this.t >= 1) this.play(move.next || "idle");
 
     const { pose } = MOVES[this.move],

@@ -34,7 +34,7 @@ function draw() {
   g.clearRect(0, 0, w, h);
   g.setTransform(unit, 0, 0, unit, Math.round(w * FEET.x), Math.round(h * FEET.y));
   const pose = brain.picture();
-  drawSheep(g, pose, { coat: coatOf(settings.coat), border: settings.border, pixel: 1 / unit });
+  drawSheep(g, pose, { coat: coatOf(settings.coat, settings), border: settings.border, pixel: 1 / unit });
   effects.draw(g, brain.move, landmarks(pose));
 }
 

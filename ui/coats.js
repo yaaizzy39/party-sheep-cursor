@@ -40,4 +40,26 @@ const LIST = {
   },
 };
 export const COATS = Object.fromEntries(Object.entries(LIST).map(([id, coat]) => [id, { ...COMMON, ...coat }]));
-export const coatOf = (id) => COATS[id] || COATS.classic;
+
+// ---- Colours of the user's own ----
+
+const parts = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)),
+  blend = (a, b, share) => {
+    const to = parts(b);
+    return "#" + parts(a).map((v, i) => Math.round(v + (to[i] - v) * share).toString(16).padStart(2, "0")).join("");
+  },
+  // How bright a colour looks, 0 to 1.
+  light = (hex) => parts(hex).reduce((sum, v, i) => sum + (v / 255) * [0.299, 0.587, 0.114][i], 0),
+  // Lines on a colour are darker than it, or paler where it is dark itself.
+  onto = (hex, share) => blend(hex, light(hex) < 0.4 ? "#FFFFFF" : "#1E1218", share);
+
+// `fur` and `skin` are "#rrggbb" and replace the coat's own; empty ones leave it as it is.
+// The lines and lids that lie on them are chosen to stay visible.
+export function coatOf(id, { fur, skin } = {}) {
+  const coat = { ...(COATS[id] || COATS.classic) };
+  if (fur) Object.assign(coat, { fur, curl: onto(fur, 0.28) });
+  if (skin) Object.assign(coat, { skin, edge: onto(skin, 0.26), smile: onto(skin, 0.45), lid: onto(skin, 0.8) });
+  // White eyes would get lost on a pale face.
+  if (skin && light(skin) > 0.8) coat.rim = coat.edge;
+  return coat;
+}

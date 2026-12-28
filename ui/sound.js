@@ -45,27 +45,6 @@ export class Sound {
     o.start(at);
     o.stop(at + seconds + 0.02);
   }
-  // A breath of noise through a filter.
-  breath(at, seconds, from, to, loud) {
-    const { audio } = this,
-      size = Math.ceil(audio.sampleRate * seconds),
-      noise = audio.createBuffer(1, size, audio.sampleRate),
-      data = noise.getChannelData(0);
-    for (let i = 0; i < size; i++) data[i] = Math.random() * 2 - 1;
-    const source = audio.createBufferSource(),
-      filter = audio.createBiquadFilter(),
-      v = audio.createGain();
-    source.buffer = noise;
-    filter.type = "bandpass";
-    filter.Q.value = 3;
-    filter.frequency.setValueAtTime(from, at);
-    filter.frequency.linearRampToValueAtTime(to, at + seconds);
-    v.gain.setValueAtTime(0, at);
-    v.gain.linearRampToValueAtTime(loud, at + 0.4 * seconds);
-    v.gain.linearRampToValueAtTime(0, at + seconds);
-    source.connect(filter).connect(v).connect(this.out);
-    source.start(at);
-  }
 
   call(at) {
     const clip = this.clips[pick(LOUD)];
@@ -90,9 +69,5 @@ export class Sound {
   dizzy(at) {
     for (let i = 0; i < 7; i++) this.tone(at + 0.28 * i, 760 - 60 * i, 0.27, 0.16, "sine", i % 2 ? 560 - 40 * i : 960 - 60 * i);
     this.tone(at + 2.35, 160, 0.25, 0.7, "sine", 60);
-  }
-  snore(at) {
-    this.breath(at, 1.3, 260, 420, 0.32);
-    this.breath(at + 1.9, 1.1, 900, 600, 0.09);
   }
 }

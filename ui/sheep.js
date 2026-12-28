@@ -618,6 +618,7 @@ function drawEye(g, t, p, e, coat, minW) {
         ),
       );
     }
+  if (coat.rim) chain(g, coat.rim, [e], 0.9);
   g.save();
   g.beginPath();
   // A little wider than the eye, so that no rim of white shows round the lid.

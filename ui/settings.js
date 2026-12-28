@@ -16,18 +16,68 @@ function save() {
   saving = setTimeout(() => invoke("set_settings", { next: settings }).then(() => tell(""), tell), 60);
 }
 
-for (const [id, coat] of Object.entries(COATS)) {
-  const label = document.createElement("label"),
-    input = Object.assign(document.createElement("input"), { type: "radio", name: "coat", value: id, checked: coat === coatOf(settings.coat) }),
-    swatch = document.createElement("i");
-  swatch.style.background = `linear-gradient(135deg, ${coat.fur} 50%, ${coat.skin} 50%)`;
-  input.addEventListener("change", () => {
-    settings.coat = id;
+// A look is a ready-made coat, with colours of the user's own in place of its wool or body.
+const OWN = ["fur", "skin"],
+  MOST_SAVED = 24,
+  same = (a, b) => ["coat", ...OWN].every((key) => a[key] === b[key]),
+  look = () => ({ coat: settings.coat, fur: settings.fur, skin: settings.skin }),
+  ready = Object.entries(COATS).map(([coat, { label }]) => ({ label, look: { coat, fur: "", skin: "" } }));
+let choices = [];
+
+function showColours() {
+  const coat = coatOf(settings.coat, settings);
+  for (const part of OWN) {
+    $(part).value = coat[part].toLowerCase();
+    $(`${part}-code`).textContent = coat[part].toUpperCase();
+  }
+  for (const choice of choices) choice.input.checked = same(choice.look, settings);
+  $("keep").disabled = choices.some((choice) => choice.input.checked) || settings.saved.length >= MOST_SAVED;
+}
+function listLooks() {
+  const saved = settings.saved.map((look, i) => ({ label: `保存 ${i + 1}`, look, saved: true }));
+  choices = [...ready, ...saved].map(({ label, look, saved }) => {
+    const box = document.createElement("div"),
+      name = document.createElement("label"),
+      input = Object.assign(document.createElement("input"), { type: "radio", name: "coat" }),
+      swatch = document.createElement("i"),
+      { fur, skin } = coatOf(look.coat, look);
+    swatch.style.background = `linear-gradient(135deg, ${fur} 50%, ${skin} 50%)`;
+    input.addEventListener("change", () => {
+      Object.assign(settings, look);
+      showColours();
+      save();
+    });
+    name.append(input, swatch, label);
+    box.append(name);
+    if (saved) {
+      // Only shown on the chosen look, whose colours stay on the sheep: a slip can be undone by saving again.
+      const remove = Object.assign(document.createElement("button"), { type: "button", textContent: "×", title: "この配色を削除", ariaLabel: `${label}を削除` });
+      remove.addEventListener("click", () => {
+        settings.saved = settings.saved.filter((other) => other !== look);
+        listLooks();
+        $("keep").focus();
+        save();
+      });
+      box.append(remove);
+    }
+    return { look, input, box };
+  });
+  $("coats").replaceChildren(...choices.map((choice) => choice.box));
+  showColours();
+}
+for (const part of OWN)
+  $(part).addEventListener("input", () => {
+    settings[part] = $(part).value;
+    showColours();
     save();
   });
-  label.append(input, swatch, coat.label);
-  $("coats").append(label);
-}
+$("keep").addEventListener("click", () => {
+  settings.saved = [...settings.saved, look()];
+  listLooks();
+  choices.at(-1).input.focus();
+  save();
+});
+listLooks();
 for (const id of ["size", "volume"]) {
   $(id).value = settings[id];
   $(id).addEventListener("input", () => {
@@ -93,7 +143,7 @@ function frame(now) {
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, w, h);
   g.setTransform(unit, 0, 0, unit, w / 2, h * 0.7);
-  drawSheep(g, pose, { coat: coatOf(settings.coat), border: settings.border, pixel: 1 / unit });
+  drawSheep(g, pose, { coat: coatOf(settings.coat, settings), border: settings.border, pixel: 1 / unit });
   const at = landmarks(pose);
   effects.step(dt, move, at);
   effects.draw(g, move, at);

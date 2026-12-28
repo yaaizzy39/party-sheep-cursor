@@ -180,7 +180,7 @@ test("sits, falls asleep and wakes up", () => {
   const b = settled(), { seen, events } = run(b, 60);
   assert.ok(seen.has("sit") && seen.has("lieDown"));
   assert.equal(b.move, "sleep");
-  assert.ok(events.includes("snore"));
+  assert.deepEqual(events, []);
   run(b, 0.2, (t) => ({ x: 903 + 50 * t }));
   assert.equal(b.move, "wake");
   run(b, 4);

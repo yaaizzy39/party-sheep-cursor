@@ -3,10 +3,32 @@ use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf, sync::Mutex};
 use tauri::{AppHandle, Manager};
 
+/// A colouring that the user has saved: a coat and the colours that replace its own.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Look {
+    pub coat: String,
+    pub fur: String,
+    pub skin: String,
+}
+
+const MOST_SAVED: usize = 24;
+
+/// Empties anything but "#rrggbb".
+fn check_colour(colour: &mut String) {
+    if !colour.strip_prefix('#').is_some_and(|c| c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit())) {
+        colour.clear();
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub coat: String,
+    /// The user's own colours for the wool and the body, "#rrggbb". Empty means the coat's.
+    pub fur: String,
+    pub skin: String,
+    pub saved: Vec<Look>,
     /// Pixels in one of the sheep's units; it is about 95 units tall.
     pub size: f64,
     pub volume: f64,
@@ -16,7 +38,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { coat: "classic".into(), size: 0.9, volume: 0.4, border: true }
+        Self { coat: "classic".into(), fur: String::new(), skin: String::new(), saved: Vec::new(), size: 0.9, volume: 0.4, border: true }
     }
 }
 
@@ -25,6 +47,14 @@ impl Settings {
         let within = |x: f64, low: f64, high: f64, normal: f64| if x.is_finite() { x.clamp(low, high) } else { normal };
         self.size = within(self.size, 0.5, 1.5, 0.9);
         self.volume = within(self.volume, 0.0, 1.0, 0.4);
+        check_colour(&mut self.fur);
+        check_colour(&mut self.skin);
+        for look in &mut self.saved {
+            check_colour(&mut look.fur);
+            check_colour(&mut look.skin);
+        }
+        self.saved.retain(|look| !look.fur.is_empty() || !look.skin.is_empty());
+        self.saved.truncate(MOST_SAVED);
         self
     }
 }
@@ -70,5 +100,21 @@ mod tests {
     fn fills_in_and_limits() {
         let s = serde_json::from_str::<Settings>(r#"{"size": 99, "volume": -1}"#).unwrap().checked();
         assert_eq!((s.size, s.volume, s.coat.as_str(), s.border), (1.5, 0.0, "classic", true));
+        assert_eq!((s.fur.as_str(), s.skin.as_str()), ("", ""));
+    }
+
+    #[test]
+    fn keeps_only_real_colours() {
+        let s = serde_json::from_str::<Settings>(r##"{"fur": "#12abEF", "skin": "red"}"##).unwrap().checked();
+        assert_eq!((s.fur.as_str(), s.skin.as_str()), ("#12abEF", ""));
+    }
+
+    #[test]
+    fn keeps_saved_looks() {
+        let text = r##"{"saved": [{"coat": "pink", "fur": "#112233", "skin": ""}, {"coat": "pink", "fur": "x"}]}"##;
+        let s = serde_json::from_str::<Settings>(text).unwrap().checked();
+        let again = serde_json::from_str::<Settings>(&serde_json::to_string(&s).unwrap()).unwrap().checked();
+        assert_eq!(again.saved.len(), 1);
+        assert_eq!((again.saved[0].coat.as_str(), again.saved[0].fur.as_str()), ("pink", "#112233"));
     }
 }
