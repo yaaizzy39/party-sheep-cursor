@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Brain } from "../ui/brain.js";
+import { ACTIONS } from "../ui/actions.js";
 import { MOVES } from "../ui/moves.js";
 import { add, along, project, turned, vec } from "../ui/space.js";
 
@@ -284,4 +285,68 @@ test("waits with the system and calls on a middle click", () => {
   run(b, 1, () => ({ waiting: true }));
   assert.equal(b.move, "loading");
   assert.ok(run(b, 1, (t, i) => ({ middle: i ? 0 : 1 })).events.includes("call"));
+});
+// Presses a key every so many pictures.
+const every = (n) => (t, i) => ({ keys: i % n ? 0 : 1 });
+test("types along, a tap for each press, and stops after a pause", () => {
+  const b = settled();
+  assert.ok(run(b, 1.5, every(20)).seen.has("type"));
+  assert.equal(b.move, "type");
+  run(b, 0.7);
+  const from = b.t;
+  run(b, 0.6, (t, i) => ({ keys: i ? 0 : 1 }));
+  assert.ok(Math.abs((b.t - from) * MOVES.type.taps - 1) < 1e-6);
+  run(b, 2);
+  assert.equal(b.move, "idle");
+  assert.ok(!run(settled(), 2, (t, i) => ({ keys: i < 2 ? 1 : 0 })).seen.has("type"));
+});
+test("stays awake while typing, wakes up from it, and still follows and steps aside", () => {
+  const b = settled();
+  assert.ok(!run(b, 60, every(12)).seen.has("lieDown"));
+  run(b, 60);
+  assert.equal(b.move, "sleep");
+  assert.ok(run(b, 5, every(12)).seen.has("wake"));
+  assert.equal(b.move, "type");
+  assert.ok(run(b, 4, (t, i) => ({ x: 300, ...every(12)(t, i) })).seen.has("run"));
+  assert.equal(b.move, "type");
+  const tip = { x: b.x, y: b.y - 40 };
+  run(b, 3, (t, i) => ({ ...tip, ...every(12)(t, i) }));
+  assert.ok(Math.abs(b.x - tip.x) > 50);
+});
+test("does not do what is turned off", () => {
+  const tries = {
+    follow: ["run", 3, () => ({ x: 200 })],
+    aside: ["walk", 3, (t, i, b) => ({ x: b.x, y: b.y - 40 })],
+    twirl: ["twirl", 2, (t, i, b) => ({ x: b.x + 14 * Math.sin(t * 9), y: b.y - 50 })],
+    dizzy: ["dizzy", 2, (t) => ({ x: 900 + 200 * Math.sin(t * 25) })],
+    loading: ["loading", 1, () => ({ waiting: true })],
+    slapLeft: ["slapLeft", 1, (t, i) => ({ left: i ? 0 : 1 })],
+    slapRight: ["slapRight", 1, (t, i) => ({ right: i ? 0 : 1 })],
+    call: ["call", 1, (t, i) => ({ middle: i ? 0 : 1 })],
+    roll: ["roll", 1, (t, i) => ({ wheel: i ? 0 : 1 })],
+    tug: ["tug", 1, (t) => ({ x: 900 + 150 * t, down: true })],
+    type: ["type", 2, every(10)],
+    sit: ["sit", 10, () => ({})],
+    sleep: ["lieDown", 60, () => ({})],
+  };
+  assert.deepEqual(Object.keys(tries).sort(), Object.values(ACTIONS).flatMap(Object.keys).sort());
+  for (const [name, [move, seconds, change]] of Object.entries(tries))
+    for (const off of [false, true]) {
+      const b = settled(), start = { x: b.x, y: b.y };
+      if (off) b.off = [name];
+      assert.equal(run(b, seconds, (t, i) => change(t, i, start)).seen.has(move), !off, `${name} ${off}`);
+    }
+});
+test("without following it stays where it is, and can be led from near by", () => {
+  const b = settled(), { x, y } = b;
+  b.off = ["follow"];
+  run(b, 3, (t, i) => ({ x: 200, y: 200, left: i === 5 ? 1 : 0, down: i > 60 }));
+  run(b, 1, (t) => ({ x: 200 + 100 * t, y: 200, down: true }));
+  assert.deepEqual([b.x, b.y, b.slaps.length], [x, y, 0]);
+  run(b, 1);
+  run(b, 2, (t) => ({ x: 900 + 100 * t, down: true }));
+  assert.equal(b.move, "tug");
+  run(b, 2, () => ({ x: 1100 }));
+  assert.equal(b.move, "idle");
+  assert.ok(Math.abs(b.x - 1100) < 70);
 });

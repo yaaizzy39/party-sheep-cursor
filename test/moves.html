@@ -4,7 +4,7 @@
 <title>Moves</title>
 <style>body{margin:0;background:#8fb0c8;font:13px sans-serif}canvas{display:block}</style>
 <canvas id="sheet"></canvas><p id="note"></p>
-<!-- Every move at a few moments. ?coat=pink picks a colour, ?fur=%23ff0000&skin=%2300ff00 your own, ?only=walk,run some of the moves. -->
+<!-- Every move at a few moments. ?coat=pink picks a colour, ?fur=%23ff0000&skin=%2300ff00 your own, ?only=walk,run some of the moves, ?shift=0.5 moments in between. -->
 <script type="module">
   import { MOVES } from "../ui/moves.js";
   import { drawSheep } from "../ui/sheep.js";
@@ -18,7 +18,7 @@
   let spent = 0;
   names.forEach((name, row) => {
     for (let i = 0; i < COLUMNS; i++) {
-      const cell = new OffscreenCanvas(W, H), c = cell.getContext("2d"), t = i / COLUMNS;
+      const cell = new OffscreenCanvas(W, H), c = cell.getContext("2d"), t = (i + Number(ask.get("shift") || 0)) / COLUMNS;
       c.translate(W / 2, H - 28);
       c.scale(SCALE, SCALE);
       const from = performance.now();

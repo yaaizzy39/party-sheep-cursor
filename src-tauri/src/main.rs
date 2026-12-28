@@ -50,6 +50,7 @@ fn get_settings(store: State<Store>) -> Settings {
 #[tauri::command]
 fn set_settings(app: AppHandle, store: State<Store>, next: Settings) -> Result<(), String> {
     let kept = store.set(&app, next)?;
+    mouse::want_keys(kept.allows("type"));
     app.emit("settings", kept).map_err(|e| e.to_string())
 }
 
@@ -106,7 +107,7 @@ fn open_settings(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         let made = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
             .title("Party Sheep Cursor の設定")
-            .inner_size(720.0, 520.0)
+            .inner_size(720.0, 640.0)
             .min_inner_size(560.0, 460.0)
             .center()
             .additional_browser_args(BROWSER_ARGS)
@@ -162,7 +163,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![tick, get_settings, set_settings, get_autostart, set_autostart, perform])
         .setup(|app| {
             let app = app.handle();
-            app.manage(Store::load(app));
+            let store = Store::load(app);
+            mouse::want_keys(store.get().allows("type"));
+            app.manage(store);
             mouse::watch();
             open_overlay(app)?;
             make_tray(app)?;

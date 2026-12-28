@@ -1,4 +1,5 @@
 // The settings page. Changes take effect at once.
+import { ACTIONS } from "./actions.js";
 import { COATS, coatOf } from "./coats.js";
 import { Effects } from "./effects.js";
 import { MOVES, blend } from "./moves.js";
@@ -90,6 +91,26 @@ $("border").addEventListener("change", () => {
   settings.border = $("border").checked;
   save();
 });
+for (const [title, actions] of Object.entries(ACTIONS)) {
+  const group = document.createElement("fieldset"),
+    legend = Object.assign(document.createElement("legend"), { textContent: title });
+  group.append(legend);
+  for (const [name, [label, hint]] of Object.entries(actions)) {
+    const row = Object.assign(document.createElement("label"), { className: "check" }),
+      box = Object.assign(document.createElement("input"), { type: "checkbox", name, checked: !settings.off.includes(name) }),
+      text = document.createElement("span");
+    text.append(label);
+    if (hint) text.append(Object.assign(document.createElement("small"), { textContent: hint }));
+    box.addEventListener("change", () => {
+      settings.off = settings.off.filter((other) => other !== name);
+      if (!box.checked) settings.off.push(name);
+      save();
+    });
+    row.append(box, text);
+    group.append(row);
+  }
+  $("actions").append(group);
+}
 $("autostart").checked = await invoke("get_autostart");
 $("autostart").addEventListener("change", async () => {
   try {

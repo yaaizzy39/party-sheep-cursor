@@ -1,4 +1,5 @@
-//! Watches the mouse. Buttons and wheel come as raw input to a window of our own that is never shown,
+//! Watches the mouse, and counts how often keys for text are pressed; which ones is never kept or passed on.
+//! Buttons, wheel and keys come as raw input to a window of our own that is never shown,
 //! so nothing stands between the mouse and other programs.
 use serde::Serialize;
 use std::{
@@ -19,8 +20,9 @@ use windows::{
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             Input::{
+                KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN},
                 GetRawInputData, RegisterRawInputDevices, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER,
-                RIDEV_INPUTSINK, RID_INPUT, RIM_TYPEMOUSE,
+                RIDEV_INPUTSINK, RID_INPUT, RIM_TYPEKEYBOARD, RIM_TYPEMOUSE,
             },
             WindowsAndMessaging::*,
         },
@@ -33,6 +35,11 @@ static RIGHT: AtomicU32 = AtomicU32::new(0);
 static MIDDLE: AtomicU32 = AtomicU32::new(0);
 static DOWN: AtomicBool = AtomicBool::new(false);
 static WHEEL: AtomicI32 = AtomicI32::new(0);
+static KEYS: AtomicU32 = AtomicU32::new(0);
+// Whether the user wants the sheep to type along. If not, keys are not looked at.
+static KEYS_WANTED: AtomicBool = AtomicBool::new(false);
+// The key that is held, to leave out its repeats. 0 is none.
+static HELD: AtomicU32 = AtomicU32::new(0);
 // The window that goes along with the pointer during a drag, and where its corner is from there.
 static TOWED: Mutex<Option<(isize, i32, i32)>> = Mutex::new(None);
 static TOWED_AT: Mutex<Option<Instant>> = Mutex::new(None);
@@ -57,6 +64,8 @@ pub struct Mouse {
     down: bool,
     /// In notches, towards the user is positive.
     wheel: f64,
+    /// How many keys for text were pressed.
+    keys: u32,
     /// The system shows its waiting pointer.
     waiting: bool,
     /// The screen that the pointer is on.
@@ -94,9 +103,9 @@ unsafe fn listen() -> Result<()> {
         Some(module.into()),
         None,
     )?;
-    // Usage page 1, usage 2: any mouse.
-    let device = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 2, dwFlags: RIDEV_INPUTSINK, hwndTarget: window };
-    RegisterRawInputDevices(&[device], size_of::<RAWINPUTDEVICE>() as u32)?;
+    // Usage page 1, usages 2 and 6: any mouse and any keyboard.
+    let device = |usage| RAWINPUTDEVICE { usUsagePage: 1, usUsage: usage, dwFlags: RIDEV_INPUTSINK, hwndTarget: window };
+    RegisterRawInputDevices(&[device(2), device(6)], size_of::<RAWINPUTDEVICE>() as u32)?;
     let mut message = MSG::default();
     while GetMessageW(&mut message, None, 0, 0).0 > 0 {
         DispatchMessageW(&message);
@@ -119,6 +128,9 @@ unsafe extern "system" fn receive(window: HWND, message: u32, w: WPARAM, l: LPAR
             let buttons = input.data.mouse.Anonymous.Anonymous;
             note(buttons.usButtonFlags as u32, buttons.usButtonData as i16);
             pull();
+        } else if read != u32::MAX && read > 0 && input.header.dwType == RIM_TYPEKEYBOARD.0 && KEYS_WANTED.load(Relaxed) {
+            let keyboard = input.data.keyboard;
+            note_key(keyboard.VKey as u32, keyboard.Flags as u32 & RI_KEY_BREAK != 0);
         }
     }
     DefWindowProcW(window, message, w, l)
@@ -143,6 +155,32 @@ fn note(flags: u32, data: i16) {
     }
     if flags & RI_MOUSE_WHEEL != 0 {
         WHEEL.fetch_sub(data as i32, Relaxed);
+    }
+}
+
+pub fn want_keys(wanted: bool) {
+    KEYS_WANTED.store(wanted, Relaxed);
+    HELD.store(0, Relaxed);
+    KEYS.store(0, Relaxed);
+}
+
+/// Letters, digits, signs, space, backspace and enter.
+fn writes(key: u32) -> bool {
+    matches!(key, 0x08 | 0x0D | 0x20 | 0x30..=0x39 | 0x41..=0x5A | 0x60..=0x6F | 0xBA..=0xC0 | 0xDB..=0xDF | 0xE2)
+}
+
+fn note_key(key: u32, released: bool) {
+    if released {
+        let _ = HELD.compare_exchange(key, 0, Relaxed, Relaxed);
+        return;
+    }
+    if !writes(key) || HELD.swap(key, Relaxed) == key {
+        return;
+    }
+    // Shortcuts are not writing.
+    let shortcut = [VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0);
+    if !shortcut {
+        KEYS.fetch_add(1, Relaxed);
     }
 }
 
@@ -191,7 +229,23 @@ pub fn look() -> Mouse {
         middle: MIDDLE.swap(0, Relaxed),
         down: DOWN.load(Relaxed),
         wheel: WHEEL.swap(0, Relaxed) as f64 / WHEEL_DELTA as f64,
+        keys: KEYS.swap(0, Relaxed),
         waiting,
         area: Area { left: area.left, top: area.top, right: area.right, bottom: area.bottom },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_presses_of_text_keys_once() {
+        want_keys(true);
+        // A, held down, then B before A is let go, then an arrow and Shift.
+        for (key, released) in [(0x41, false), (0x41, false), (0x42, false), (0x41, true), (0x42, true), (0x25, false), (0x10, false), (0x41, false)] {
+            note_key(key, released);
+        }
+        assert_eq!(KEYS.swap(0, Relaxed), 3);
     }
 }

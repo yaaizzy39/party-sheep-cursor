@@ -35,10 +35,13 @@
   input[type=range] { width: 100%; accent-color: var(--pink); margin: 0; }
   .check { display: flex; align-items: center; gap: 10px; padding: 7px 0; cursor: pointer; }
   .check input { width: 18px; height: 18px; accent-color: var(--pink); margin: 0; }
-  details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; color: var(--soft); }
-  summary { cursor: pointer; color: var(--ink); font-weight: 700; }
-  dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 8px 0 0; }
-  dt { color: var(--ink); } dd { margin: 0; }
+  .check small { display: block; color: var(--soft); font-size: 12px; line-height: 1.4; }
+  #actions { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  #actions fieldset { margin-bottom: 12px; }
+  #actions legend { margin-bottom: 0; color: var(--soft); font-size: 12px; }
+  #actions .check { padding: 5px 0; }
+  .check input { flex: none; }
   #error { color: #B3142E; margin: 12px 0 0; }
   #error:empty { display: none; }
 </style>
@@ -59,18 +62,7 @@
   <label class="row"><span class="name">音量</span><input type="range" id="volume" min="0" max="1" step="0.05"></label>
   <label class="check"><input type="checkbox" id="border">白いふちを付ける</label>
   <label class="check"><input type="checkbox" id="autostart">Windows の起動時に始める</label>
-  <details>
-    <summary>シープくんとの遊び方</summary>
-    <dl>
-      <dt>クリック</dt><dd>床をぺちっとたたく</dd>
-      <dt>ホイール</dt><dd>でんぐり返し</dd>
-      <dt>ドラッグ</dt><dd>両手でつかまって引っぱる</dd>
-      <dt>中クリック</dt><dd>メェ〜と鳴く</dd>
-      <dt>左右になでる</dt><dd>よろこんで踊る</dd>
-      <dt>素早く振る</dt><dd>目を回す</dd>
-      <dt>放っておく</dt><dd>座って、やがて眠る</dd>
-    </dl>
-  </details>
+  <section id="actions"><h2>動作</h2></section>
   <p id="error" role="alert"></p>
 </main>
 <script type="module" src="settings.js"></script>

@@ -388,6 +388,47 @@ function ink(g, lines, colour, width, seen) {
   g.restore();
 }
 
+// The keyboard that it types on, in front of it. It slopes towards the viewer, who could not see the keys otherwise.
+const BOARD = { wide: 23, from: 17, to: 32, high: 3, slope: 0.75, rows: 3, columns: 9 };
+function board(t, { keyboard: { show } }) {
+  const { wide, from, to, high, slope } = BOARD,
+    middle = (from + to) / 2,
+    at = (x, y, z) => project(t.place(vec(x * show, (y + slope * (to - z)) * show, middle + (z - middle) * show))),
+    corners = (y) => [at(-wide, y, from), at(wide, y, from), at(wide, y, to), at(-wide, y, to)];
+  return { at, top: corners(high), all: hull([...corners(high), at(-wide, 0, to), at(wide, 0, to)]) };
+}
+function drawBoard(g, t, p, coat) {
+  const { at, top, all } = board(t, p),
+    { wide, from, to, high, rows, columns } = BOARD,
+    fill = (points, colour) => {
+      g.fillStyle = colour;
+      g.beginPath();
+      points.forEach((q, i) => (i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y)));
+      g.closePath();
+      g.fill();
+    };
+  g.beginPath();
+  trace(g, all);
+  g.lineJoin = "round";
+  g.lineWidth = 2 * INK;
+  g.strokeStyle = coat.line;
+  g.stroke();
+  g.fillStyle = "#9C93AB";
+  g.fill();
+  fill(top, "#D9D3E2");
+  const w = (2 * wide - 2) / columns,
+    d = (to - from - 2) / rows,
+    hands = [p.armL, p.armR].filter((hand) => hand.y < 11);
+  for (let row = 0; row < rows; row++)
+    for (let i = 0; i < columns; i++) {
+      const x = 1 - wide + i * w,
+        z = from + 1 + row * d,
+        // The keys round a hand that is down light up.
+        down = hands.some((hand) => Math.abs(hand.x - x - w / 2) < 0.9 * w && Math.abs(hand.z - z - d / 2) < 0.9 * d);
+      fill([at(x + 0.4, high, z + 0.4), at(x + w - 0.4, high, z + 0.4), at(x + w - 0.4, high, z + d - 0.4), at(x + 0.4, high, z + d - 0.4)], down ? "#FF5D8F" : "#FFFFFF");
+    }
+}
+
 function paint(g, t, p, f, coat, minW) {
   const depth = (q) => project(q).depth,
     { trunk, face, wool } = f,
@@ -405,6 +446,7 @@ function paint(g, t, p, f, coat, minW) {
       { at: Math.max(headDepth, depth(t.chest) + (headDepth > middle ? 1 : -99)), draw: head },
     ];
   for (const { list } of f.legs) items.push({ at: depth(list[3].p) - 3, draw: () => edged(list, true) });
+  const reach = [];
   for (const { list } of f.arms) {
     const hand = list.at(-1).p,
       from = sub(hand, t.head),
@@ -413,8 +455,12 @@ function paint(g, t, p, f, coat, minW) {
         (ahead > -0.1 && dot(from, t.headAxes[2]) > 9 && dot(from, t.headAxes[1]) > -20.5 && len(from) < 38) ||
         // Raised goes by the body too: a head that looks up does not lift arms that trail behind.
         (Math.min(dot(from, t.headAxes[1]), dot(from, t.axes[1])) > -12 && depth(hand) > headDepth + 8);
-    items.push({ at: over ? 1e3 : Math.min(depth(list[4].p), headDepth - 0.5), draw: () => edged(list, true) });
+    reach.push(over ? 1e3 : Math.min(depth(list[4].p), headDepth - 0.5));
+    items.push({ at: reach.at(-1), draw: () => edged(list, true) });
   }
+
+  // Under the hands and over the feet.
+  if (p.keyboard.show > 0.05) items.push({ at: Math.min(...reach) - 0.01, draw: () => drawBoard(g, t, p, coat) });
 
   function drawEar(shapes) {
     const [, , n] = shapes[3].axes,
@@ -711,7 +757,17 @@ export function drawSheep(g, p, { coat, border = true, pixel = 1 }) {
   g.fillRect(-300, -300, 600, 600);
 
   g.globalCompositeOperation = "destination-over";
-  if (border) for (const list of parts) chain(g, "#FBF9F5", list, INK + 2.6);
+  if (border) {
+    for (const list of parts) chain(g, "#FBF9F5", list, INK + 2.6);
+    if (p.keyboard.show > 0.05) {
+      g.beginPath();
+      trace(g, board(t, p).all);
+      g.lineJoin = "round";
+      g.lineWidth = 2 * (INK + 2.6);
+      g.strokeStyle = "#FBF9F5";
+      g.stroke();
+    }
+  }
   const { alpha, scale } = p.shadow,
     size = 30 * scale,
     ground = g.createRadialGradient(0, 0, 0, 0, 0, size);

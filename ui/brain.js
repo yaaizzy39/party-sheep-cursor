@@ -20,6 +20,8 @@ const BESIDE = 58, // from the pointer to the sheep's feet, sideways
   // until it comes down to `leave`. `wide` is how far aside that may be, as a share of the height.
   UNDER = { enter: 85, leave: 70, wide: 0.8, below: 98, aside: 22 },
   STRIKE_UP = { near: 14, far: 34, low: 78, high: 104 },
+  TYPING = { keys: 3, within: 1, last: 1.4 }, // so many presses in so many seconds are typing, until a pause this long
+  NEAR = 130, // without following it only takes hold of a pointer this close
   LUNGE = 170, // how far it jumps for that; from farther away it runs first
   DRAG = 8, // how far the pointer goes with the button held until that is a drag
   // Where the feet are from the pointer while dragging: sideways, and up or down with the hands on the very tip.
@@ -84,6 +86,14 @@ export class Brain {
     this.shake = new Turns(70, 0.9);
     this.stroke = new Turns(9, 1.6);
     this.events = [];
+    this.off = []; // names from ui/actions.js that it shall not do
+    this.idle = 0; // like `quiet`, but keys count too
+    this.presses = [];
+    this.typing = false;
+    this.taps = 0; // presses that the hands have yet to make
+  }
+  may(name) {
+    return !this.off.includes(name);
   }
 
   // Starts a move. The pose of the moment melts into it.
@@ -98,7 +108,7 @@ export class Brain {
   }
   // From outside, such as the tray menu.
   ask(name) {
-    this.quiet = 0;
+    this.quiet = this.idle = 0;
     this.going = false;
     this.play(name);
   }
@@ -156,6 +166,7 @@ export class Brain {
   }
 
   // input: { x, y, left, right, middle: presses since last time, down: left button held, wheel: notches,
+  //          keys: presses of keys for text since last time,
   //          waiting: the system shows its waiting pointer, area: the screen the pointer is on }
   step(dt, input, unit) {
     dt = clamp(dt, 0, 0.1);
@@ -169,16 +180,19 @@ export class Brain {
     this.last = input;
     this.went = { x: (input.x - last.x) / unit, y: (input.y - last.y) / unit };
     this.quiet = stirred || input.down ? 0 : this.quiet + dt;
+    this.idle = this.quiet && !input.keys ? this.idle + dt : 0;
+    this.keys(input.keys || 0);
 
     const dx = (input.x - this.x) / unit,
       dy = (input.y - this.y) / unit,
       over = Math.abs(dx) < BODY.wide && dy < 4 && dy > -BODY.tall;
 
-    if (["sleep", "lieDown"].includes(this.move) && stirred) this.play(this.move === "sleep" ? "wake" : "idle");
+    if (["sleep", "lieDown"].includes(this.move) && (stirred || input.keys || !this.may("sleep"))) this.play(this.move === "sleep" ? "wake" : "idle");
     // A slap ends the way it began.
     if (!this.slapping || this.t > 0.6) {
       const { enter, leave, wide } = UNDER;
-      this.under = -dy > (this.under ? leave : enter) && Math.abs(dx) < wide * -dy + (this.under ? 15 : 0);
+      // A pointer that it does not follow may be far above; it need not turn its back for that.
+      this.under = (this.may("follow") || -dy < 170) && -dy > (this.under ? leave : enter) && Math.abs(dx) < wide * -dy + (this.under ? 15 : 0);
     }
     this.feelings(input, over, unit, moved);
     this.hands(input, unit);
@@ -190,6 +204,15 @@ export class Brain {
     return this;
   }
 
+  keys(count) {
+    for (let i = 0; i < count; i++) this.presses.push(this.now);
+    this.presses = this.presses.filter((at) => this.now - at < TYPING.last);
+    const { length } = this.presses.filter((at) => this.now - at < TYPING.within);
+    this.typing = this.may("type") && (this.typing ? this.presses.length > 0 : length >= TYPING.keys);
+    // Faster than the hands can go, some presses are left out.
+    this.taps = this.typing ? Math.min(this.taps + count, 3) : 0;
+  }
+
   // Shaking the pointer makes it dizzy, stroking the sheep makes it happy.
   feelings(input, over, unit, moved) {
     // While something is dragged it only holds on.
@@ -199,14 +222,14 @@ export class Brain {
       return;
     }
     const shakes = this.shake.add(input.x / unit, this.now);
-    if (over) {
+    if (over && this.may("twirl")) {
       if (this.stroke.add(input.x / unit, this.now) >= 3 && !this.busy) {
         this.stroke.clear();
         this.shake.clear();
         this.ask("twirl");
       }
     } else this.stroke.clear();
-    if (moved && shakes >= 5 && this.move !== "dizzy" && this.move !== "wake") {
+    if (moved && this.may("dizzy") && shakes >= 5 && this.move !== "dizzy" && this.move !== "wake") {
       this.shake.clear();
       this.ask("dizzy");
     }
@@ -225,8 +248,9 @@ export class Brain {
     } else {
       this.hold ??= { x: input.x, y: input.y };
       const far = Math.hypot(input.x - this.hold.x, input.y - this.hold.y) / unit;
+      const reach = this.may("follow") || Math.hypot(this.hold.x - this.x, this.hold.y - this.y + 40 * unit) < NEAR * unit;
       // Whatever it is doing, a drag comes first.
-      if (this.move !== "tug" && (this.grip || far > DRAG)) {
+      if (this.may("tug") && reach && this.move !== "tug" && (this.grip || far > DRAG)) {
         this.going = false;
         this.grip ??= { x: this.x - input.x, y: this.y - input.y };
         this.haul ??= { x: 0, y: 0, t: 0, way: 1, much: 0, upright: steep(input.x - this.hold.x, input.y - this.hold.y) };
@@ -234,15 +258,16 @@ export class Brain {
         this.play("tug");
       }
     }
-    if (input.middle && this.move === "tug") this.events.push("call");
-    else if (input.middle && (!this.busy || this.slapping)) this.ask("call");
+    const middle = input.middle && this.may("call");
+    if (middle && this.move === "tug") this.events.push("call");
+    else if (middle && (!this.busy || this.slapping)) this.ask("call");
     if (this.move === "tug" || this.rolling) return;
     for (const [n, name] of [
       [input.left, "slapLeft"],
       [input.right, "slapRight"],
     ])
       // On the way it only remembers one.
-      if (n && this.slaps.length < (this.going ? 1 : 2)) this.slaps.push(name);
+      if (n && this.may(name) && this.slaps.length < (this.going ? 1 : 2)) this.slaps.push(name);
     if (this.busy && !this.slapping) this.slaps = [];
     if (!this.slaps.length || (this.busy && !(this.slapping && this.t > 0.6))) return;
     const { side } = this,
@@ -250,7 +275,11 @@ export class Brain {
     if (Math.hypot(spot.x - this.x, spot.y - this.y) < LUNGE * unit) {
       this.going = false;
       this.play(this.slaps.shift());
-    } else this.side = side;
+    } else {
+      this.side = side;
+      // It will not get any nearer.
+      if (!this.may("follow")) this.slaps = [];
+    }
   }
 
   get rolling() {
@@ -259,7 +288,7 @@ export class Brain {
   wheel(notches, dt) {
     const { roll } = this;
     roll.still += dt;
-    if (notches && !this.busy && this.move !== "tug") {
+    if (notches && this.may("roll") && !this.busy && this.move !== "tug") {
       if (!this.rolling) {
         roll.at = roll.to = 0;
         this.going = false;
@@ -301,7 +330,11 @@ export class Brain {
     // But it would hide what a pointer resting on it points at, so then it steps off, to the nearer side.
     if (!this.going || !this.quiet) this.aside = false;
     const hidden = over || (Math.abs(input.x - this.x) < EARS * unit && input.y < this.y && input.y > this.y - BODY.tall * unit);
-    if (hidden && free && !this.going && this.quiet > UNCOVER_AFTER) {
+    if (this.going && !this.aside && !this.may("follow")) {
+      this.going = false;
+      this.play("idle");
+    }
+    if (hidden && this.may("aside") && free && !this.going && this.quiet > UNCOVER_AFTER) {
       this.going = this.aside = true;
       this.side = this.x < input.x ? -1 : 1;
     }
@@ -323,7 +356,7 @@ export class Brain {
       ey = home.y - this.y;
     // A slap at the edge can take it there.
     const outside = this.x < room.left - 1 || this.x > room.right + 1 || this.y < room.top - 1 || this.y > room.bottom + 1;
-    if (!this.going && free && (outside || (!over && (Math.abs(ex) > LEEWAY * unit || Math.abs(ey) > LEEWAY * unit)))) this.going = true;
+    if (!this.going && free && this.may("follow") && (outside || (!over && (Math.abs(ex) > LEEWAY * unit || Math.abs(ey) > LEEWAY * unit)))) this.going = true;
     if (this.going && free) {
       const far = Math.hypot(ex, ey),
         wish = clamp(far * 3.4, 50 * unit, 1500 * unit);
@@ -427,14 +460,20 @@ export class Brain {
   // What to do when there is nothing to do.
   rest(input) {
     if (this.going || this.busy || this.rolling || this.move === "tug") return;
-    if (input.waiting) return this.play("loading");
+    if (this.typing && !["sleep", "lieDown"].includes(this.move)) return this.play("type");
+    if (input.waiting && this.may("loading")) return this.play("loading");
     if (["sleep", "lieDown"].includes(this.move)) return;
-    this.play(this.quiet > SLEEP_AFTER ? "lieDown" : this.quiet > SIT_AFTER ? "sit" : "idle");
+    this.play(this.idle > SLEEP_AFTER && this.may("sleep") ? "lieDown" : this.idle > SIT_AFTER && this.may("sit") ? "sit" : "idle");
   }
 
   advance(dt) {
     const move = MOVES[this.move];
-    if (move.seconds) this.t += dt / move.seconds;
+    if (this.move === "type") {
+      // One tap for each press.
+      const go = Math.min(this.taps, clamp(this.taps * 7, 4, 11) * dt);
+      this.taps -= go;
+      this.t += go / move.taps;
+    } else if (move.seconds) this.t += dt / move.seconds;
     if (this.slapping && !this.landed && this.t >= SLAP_AT) {
       this.landed = true;
       this.events.push("slap");

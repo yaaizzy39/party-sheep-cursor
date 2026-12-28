@@ -63,6 +63,7 @@ const REST = {
   legR: { x: 0, y: 0, z: 0, curl: 0 },
   eyes: { open: 1, lookX: 0, lookY: 0, happy: 0, dizzy: 0, phase: 0 },
   mouth: { open: 0 },
+  keyboard: { show: 0 },
   shadow: { alpha: 1, scale: 1 },
 };
 // How far one cycle of steps carries it.
@@ -618,6 +619,38 @@ clip.haul = (t) => {
   return q;
 };
 
+// Typing along: sits at a keyboard of its own and hammers on it, one hand up while the other comes down.
+const KEYS_AT = [6, -13, 12, -5, 3, -9, 14, -12],
+  DESK = over(SIT, {
+    pelvis: { y: 11, z: -8 },
+    chest: { y: 26, z: -2 },
+    head: { y: 53, z: 0, pitch: 0.08 },
+    ...feet({ x: 17, y: 1, z: 9, curl: 0 }),
+    eyes: { lookY: -0.7 },
+    keyboard: { show: 1 },
+  });
+clip.type = (t) => {
+  const q = clone(DESK),
+    beat = frac(t) * KEYS_AT.length,
+    now = Math.min(KEYS_AT.length - 1, Math.floor(beat)),
+    k = beat - now,
+    wave = Math.sin(Math.PI * k),
+    way = now % 2 ? -1 : 1,
+    key = (i) => KEYS_AT[(i + KEYS_AT.length) % KEYS_AT.length];
+  for (const [arm, s] of [
+    ["armL", 1],
+    ["armR", -1],
+  ])
+    if (s === way) Object.assign(q[arm], { x: key(now), y: mix(20, 8, wave ** 0.7), z: mix(22, 25, wave) });
+    else Object.assign(q[arm], { x: mix(key(now - 1), key(now + 1), ss(0, 1, k)) + 17 * s * wave, y: 20 + 26 * wave, z: 22 - 8 * wave });
+  q.chest.y -= 0.8 * wave;
+  q.head.y -= 1.6 * wave;
+  q.head.x += 1.2 * way * wave;
+  q.head.roll -= 0.06 * way * wave;
+  q.earL.splay = q.earR.splay = -0.3 * wave;
+  return q;
+};
+
 // How long each move takes in seconds. Walking and running go by the distance covered instead,
 // and rolling by how far the wheel is turned.
 export const MOVES = {
@@ -637,6 +670,8 @@ export const MOVES = {
   roll: { loop: true },
   call: { seconds: 1.3 },
   tug: { seconds: 1.3, loop: true },
+  // Goes by the presses: so many taps in one round.
+  type: { taps: KEYS_AT.length, loop: true },
   // Not played by itself: the brain mixes it into the tug.
   haul: { stride: STRIDE.walk, loop: true },
 };
