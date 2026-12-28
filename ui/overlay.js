@@ -43,7 +43,7 @@ let before = performance.now(),
   drawn = 0;
 async function frame(now) {
   // Quiet moments need fewer pictures.
-  const pace = brain?.going || brain?.move === "tug" ? 0 : brain?.move === "sleep" ? 70 : 28;
+  const pace = brain?.going || brain?.move === "tug" || brain?.slapping ? 0 : brain?.move === "sleep" ? 70 : 28;
   if (now - before >= pace) {
     const dt = Math.min(0.1, (now - before) / 1000),
       dpr = devicePixelRatio,
@@ -56,7 +56,7 @@ async function frame(now) {
       const input = await invoke("tick", { corner });
       brain ??= new Brain(input, settings.size * dpr);
       brain.step(dt, input, settings.size * dpr);
-      const at = landmarks(brain.pose);
+      const at = { ...landmarks(brain.pose), hit: brain.hit };
       for (const name of brain.events) {
         effects.event(name, at);
         sound.play(name);

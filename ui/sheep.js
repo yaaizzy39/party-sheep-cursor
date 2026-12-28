@@ -411,7 +411,8 @@ function paint(g, t, p, f, coat, minW) {
       // A hand in front of the face or raised on the near side is painted over the head.
       over =
         (ahead > -0.1 && dot(from, t.headAxes[2]) > 9 && dot(from, t.headAxes[1]) > -20.5 && len(from) < 38) ||
-        (dot(from, t.headAxes[1]) > -12 && depth(hand) > headDepth + 8);
+        // Raised goes by the body too: a head that looks up does not lift arms that trail behind.
+        (Math.min(dot(from, t.headAxes[1]), dot(from, t.axes[1])) > -12 && depth(hand) > headDepth + 8);
     items.push({ at: over ? 1e3 : Math.min(depth(list[4].p), headDepth - 0.5), draw: () => edged(list, true) });
   }
 

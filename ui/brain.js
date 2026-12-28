@@ -1,6 +1,6 @@
 // Decides what the sheep does: where it goes, which move it plays and how its pose looks right now.
 // Nothing here touches the screen, so test/brain.test.mjs can run it on its own.
-import { TAU, clamp, mix } from "./space.js";
+import { TAU, VIEW_Y, VIEW_Z, clamp, mix, smooth } from "./space.js";
 import { MOVES, SLAP_AT, blend } from "./moves.js";
 
 // All distances are in the sheep's units and get multiplied by `unit`, the pixels in one of them.
@@ -11,7 +11,17 @@ const BESIDE = 58, // from the pointer to the sheep's feet, sideways
   RUN_FROM = 190, // units per second
   SIT_AFTER = 7, // seconds without any input
   SLEEP_AFTER = 45,
-  FADE = 0.16;
+  FADE = 0.16,
+  // To slap the tip of the pointer the feet have to be this far beside and below it.
+  STRIKE = { near: 34, far: 46, above: 8, below: 58 },
+  // Below a pointer that is over its head it stands with its back to the viewer: from `enter` upwards,
+  // until it comes down to `leave`. `wide` is how far aside that may be, as a share of the height.
+  UNDER = { enter: 85, leave: 70, wide: 0.8, below: 98, aside: 22 },
+  STRIKE_UP = { near: 14, far: 34, low: 78, high: 104 },
+  LUNGE = 170, // how far it jumps for that; from farther away it runs first
+  HAND = 4, // from the sole of a hand to its middle
+  // How much of its attention the pointer gets during a move.
+  GAZE = { idle: 1, sit: 1, loading: 0.5, walk: 1, run: 1, slapLeft: 1, slapRight: 1, tug: 1 };
 
 const turnBy = (from, to) => to - from - TAU * Math.round((to - from) / TAU);
 
@@ -45,7 +55,7 @@ export class Brain {
   constructor(input, unit) {
     this.side = 1;
     const { x, y } = this.home(input, input.area, unit);
-    Object.assign(this, { x, y, yaw: 0, speed: 0, going: false });
+    Object.assign(this, { x, y, yaw: 0, heading: 0, speed: 0, going: false });
     this.move = "idle";
     this.t = 0;
     this.now = 0;
@@ -53,7 +63,9 @@ export class Brain {
     this.pose = MOVES.idle.pose(0);
     this.old = null;
     this.fade = 1;
-    this.look = { x: 0, y: 0 };
+    this.look = { yaw: 0, pitch: 0, x: 0, y: 0 };
+    this.hit = { x: 0, y: 0, up: 0 };
+    this.under = false;
     this.roll = { at: 0, to: 0, still: 1 };
     this.slaps = [];
     this.hold = null;
@@ -79,20 +91,56 @@ export class Brain {
     this.going = false;
     this.play(name);
   }
+  get slapping() {
+    return this.move.startsWith("slap");
+  }
   get busy() {
     const { loop } = MOVES[this.move];
     return !loop && this.move !== "lieDown";
   }
 
-  home(p, area, unit) {
-    const room = { left: area.left + 46 * unit, right: area.right - 46 * unit, top: area.top + 104 * unit, bottom: area.bottom - 8 * unit };
+  // Where its feet may be, so that all of it is on the screen.
+  room(area, unit) {
+    return { left: area.left + 46 * unit, right: area.right - 46 * unit, top: area.top + 104 * unit, bottom: area.bottom - 8 * unit };
+  }
+  home(p, area, unit, beside = BESIDE) {
+    const room = this.room(area, unit);
     let side = this.side;
     if (p.x + side * BESIDE * unit > room.right) side = -1;
     else if (p.x + side * BESIDE * unit < room.left) side = 1;
     this.side = side;
     return {
-      x: clamp(p.x + side * BESIDE * unit, room.left, Math.max(room.left, room.right)),
+      x: clamp(p.x + side * beside * unit, room.left, Math.max(room.left, room.right)),
       y: clamp(p.y + BELOW * unit, room.top, Math.max(room.top, room.bottom)),
+    };
+  }
+
+  // How far beside the pointer it is, after settling on which side: the one where it is already.
+  beside(input, unit) {
+    if (Math.abs(input.x - this.x) > 20 * unit) this.side = this.x > input.x ? 1 : -1;
+    this.home(input, input.area, unit);
+    return ((this.x - input.x) * this.side) / unit;
+  }
+  // The nearest place from where a hand gets to the tip of the pointer. At the edge of the screen
+  // that may be a little outside.
+  strike(input, unit, name = this.move) {
+    let beside = this.beside(input, unit);
+    const below = (this.y - input.y) / unit;
+    if (this.under) {
+      // The hand goes up past the head on its own side, unless the edge of the screen is there.
+      if (Math.abs(beside) <= 20) {
+        this.side = name === "slapLeft" ? 1 : -1;
+        this.home(input, input.area, unit);
+        beside = ((this.x - input.x) * this.side) / unit;
+      }
+      return {
+        x: input.x + this.side * clamp(beside, STRIKE_UP.near, STRIKE_UP.far) * unit,
+        y: input.y + clamp(below, STRIKE_UP.low, STRIKE_UP.high) * unit,
+      };
+    }
+    return {
+      x: input.x + this.side * clamp(beside, STRIKE.near, STRIKE.far) * unit,
+      y: input.y + clamp(below, -STRIKE.above, STRIKE.below) * unit,
     };
   }
 
@@ -115,13 +163,18 @@ export class Brain {
       over = Math.abs(dx) < BODY.wide && dy < 4 && dy > -BODY.tall;
 
     if (["sleep", "lieDown"].includes(this.move) && stirred) this.play(this.move === "sleep" ? "wake" : "idle");
+    // A slap ends the way it began.
+    if (!this.slapping || this.t > 0.6) {
+      const { enter, leave, wide } = UNDER;
+      this.under = -dy > (this.under ? leave : enter) && Math.abs(dx) < wide * -dy + (this.under ? 15 : 0);
+    }
     this.feelings(input, over, unit, moved);
     this.hands(input, dt, unit);
     this.wheel(wheel, dt);
     this.walk(input, over, dt, unit);
     this.rest(input);
     this.advance(dt);
-    this.glance(dx, dy, dt);
+    this.glance(input, dt, unit);
     return this;
   }
 
@@ -152,19 +205,26 @@ export class Brain {
       const far = Math.hypot(input.x - this.hold.x, input.y - this.hold.y) / unit;
       if (this.hold.for > 0.18 && far > 8 && !this.busy && !this.rolling) {
         this.going = false;
+        this.slaps = [];
         this.play("tug");
       }
     }
-    if (input.middle && (!this.busy || this.move.startsWith("slap"))) this.ask("call");
-    if (this.going || this.move === "tug" || this.rolling) return;
+    if (input.middle && (!this.busy || this.slapping)) this.ask("call");
+    if (this.move === "tug" || this.rolling) return;
     for (const [n, name] of [
       [input.left, "slapLeft"],
       [input.right, "slapRight"],
     ])
-      if (n && this.slaps.length < 2) this.slaps.push(name);
-    const free = !this.busy || (this.move.startsWith("slap") && this.t > 0.6);
-    if (this.slaps.length && free) this.play(this.slaps.shift());
-    else if (this.busy && !this.move.startsWith("slap")) this.slaps = [];
+      // On the way it only remembers one.
+      if (n && this.slaps.length < (this.going ? 1 : 2)) this.slaps.push(name);
+    if (this.busy && !this.slapping) this.slaps = [];
+    if (!this.slaps.length || (this.busy && !(this.slapping && this.t > 0.6))) return;
+    const { side } = this,
+      spot = this.strike(input, unit, this.slaps[0]);
+    if (Math.hypot(spot.x - this.x, spot.y - this.y) < LUNGE * unit) {
+      this.going = false;
+      this.play(this.slaps.shift());
+    } else this.side = side;
   }
 
   get rolling() {
@@ -200,21 +260,26 @@ export class Brain {
       this.yaw += turnBy(this.yaw, -0.45 * this.side) * k;
       return;
     }
-    const place = () => this.home(input, input.area, unit);
-    let home = place(),
+    if (this.slapping) {
+      this.lunge(input, dt, unit);
+      return;
+    }
+    // It does not back away from a pointer that comes nearer, but turns with it and follows when it has passed.
+    const beside = clamp(this.beside(input, unit), STRIKE.near, BESIDE),
+      room = this.room(input.area, unit),
+      home = this.under
+        ? {
+            x: clamp(clamp(this.x, input.x - UNDER.aside * unit, input.x + UNDER.aside * unit), room.left, room.right),
+            y: clamp(input.y + UNDER.below * unit, room.top, room.bottom),
+          }
+        : this.home(input, input.area, unit, beside),
       ex = home.x - this.x,
       ey = home.y - this.y;
-    const free = !this.busy && !this.rolling;
-    if (!this.going && free && !over && (Math.abs(ex) > LEEWAY * unit || Math.abs(ey) > LEEWAY * unit)) {
-      this.going = true;
-      this.slaps = [];
-    }
+    const free = !this.busy && !this.rolling,
+      // A slap at the edge can take it there.
+      outside = this.x < room.left - 1 || this.x > room.right + 1 || this.y < room.top - 1 || this.y > room.bottom + 1;
+    if (!this.going && free && (outside || (!over && (Math.abs(ex) > LEEWAY * unit || Math.abs(ey) > LEEWAY * unit)))) this.going = true;
     if (this.going && free) {
-      // It stays on the side from which it comes.
-      if (Math.abs(input.x - this.x) > 20 * unit) this.side = this.x > input.x ? 1 : -1;
-      home = place();
-      ex = home.x - this.x;
-      ey = home.y - this.y;
       const far = Math.hypot(ex, ey),
         wish = clamp(far * 3.4, 50 * unit, 1500 * unit);
       this.speed = mix(this.speed, wish, 1 - Math.exp(-dt * 14));
@@ -236,14 +301,44 @@ export class Brain {
           this.play(gait);
           this.t = t % 1;
         }
+        // On a long way it faces where it goes, even with its back to the viewer. Near the pointer it turns to that.
+        const near = this.toward(input, unit).yaw,
+          k = smooth(far / unit, 25, 90);
+        this.heading = Math.atan2(mix(Math.sin(near), ex / far, k), mix(Math.cos(near), ey / far, k));
+        // Close by it may have to step backwards.
+        const back = Math.cos(turnBy(this.yaw, Math.atan2(ex, ey))) < -0.3;
         // Beyond this the legs could not be made out any more.
-        this.t += Math.min(go / unit / MOVES[gait].stride, (gait === "run" ? 3.4 : 2.6) * dt);
-        this.yaw += turnBy(this.yaw, Math.atan2(ex, ey * 0.8 + 0.15 * far)) * (1 - Math.exp(-dt * 11));
+        this.t += (back ? -1 : 1) * Math.min(go / unit / MOVES[gait].stride, (gait === "run" ? 3.4 : 2.6) * dt);
+        this.yaw += turnBy(this.yaw, this.heading) * (1 - Math.exp(-dt * 11));
       }
       return;
     }
     this.speed = 0;
-    this.yaw += turnBy(this.yaw, this.busy || this.rolling ? 0 : -0.24 * this.side) * (1 - Math.exp(-dt * 8));
+    const rest = GAZE[this.move] ? (this.under ? 1 : 0.45) * this.toward(input, unit).yaw : -0.24 * this.side;
+    this.yaw += turnBy(this.yaw, this.busy || this.rolling ? 0 : rest) * (1 - Math.exp(-dt * 8));
+  }
+
+  // Jumps to where the hand gets to the tip, and is there when it lands. The tip may still move until then.
+  lunge(input, dt, unit) {
+    this.speed = 0;
+    if (!this.landed) {
+      const spot = this.strike(input, unit),
+        left = Math.max(0, SLAP_AT - this.t) * MOVES[this.move].seconds,
+        k = Math.min(1, (2.5 * dt) / Math.max(left, 1e-6));
+      this.x = mix(this.x, spot.x, k);
+      this.y = mix(this.y, spot.y, k);
+      this.hit = { x: clamp((input.x - this.x) / unit, -80, 80), y: clamp((input.y - this.y) / unit, -112, 30), up: this.under ? 1 : 0 };
+    }
+    this.yaw += turnBy(this.yaw, this.under ? this.toward(input, unit).yaw : -0.7 * this.side) * (1 - Math.exp(-dt * 20));
+  }
+  // The same place as the hand's pose needs it: in the space of the turned body.
+  aim() {
+    const { x, y, up } = this.hit,
+      // In front of the body, and farther out when it would be below the floor otherwise. Overhead that
+      // is away from the viewer.
+      z = up ? -24 : Math.max(20, (y + HAND * VIEW_Z) / VIEW_Y),
+      [c, s] = [Math.cos(this.yaw), Math.sin(this.yaw)];
+    return { x: x * c - z * s, y: (z * VIEW_Y - y) / VIEW_Z - HAND, z: x * s + z * c, up };
   }
 
   // What to do when there is nothing to do.
@@ -257,7 +352,7 @@ export class Brain {
   advance(dt) {
     const move = MOVES[this.move];
     if (move.seconds) this.t += dt / move.seconds;
-    if (this.move.startsWith("slap") && !this.landed && this.t >= SLAP_AT) {
+    if (this.slapping && !this.landed && this.t >= SLAP_AT) {
       this.landed = true;
       this.events.push("slap");
     }
@@ -266,28 +361,48 @@ export class Brain {
 
     const { pose } = MOVES[this.move],
       t = this.rolling ? this.roll.at : MOVES[this.move].loop ? this.t % 1 : this.t;
-    let q = pose(t);
+    let q = this.slapping ? pose(t, this.aim()) : pose(t);
     this.fade = Math.min(1, this.fade + dt / FADE);
     if (this.old && this.fade < 1) q = blend(this.old, q, this.fade * this.fade * (3 - 2 * this.fade));
     else this.old = null;
     this.pose = q;
   }
 
-  // The eyes follow the pointer.
-  glance(dx, dy, dt) {
-    const far = Math.max(30, Math.hypot(dx, dy + 55)),
-      k = 1 - Math.exp(-dt * 10);
-    this.look.x = mix(this.look.x, dx / far, k);
-    this.look.y = mix(this.look.y, -(dy + 55) / far, k);
+  // The direction from its head to the tip of the pointer.
+  toward(input, unit) {
+    const x = (input.x - this.x) / unit;
+    if (this.under) return { yaw: Math.atan2(x, (input.y - this.y) / unit), pitch: -1.1 };
+    const up = -(input.y - this.y) / unit - 55,
+      // The tip counts as nearer to the viewer than the sheep, so that its face stays in sight.
+      near = 45 + 0.25 * Math.hypot(x, up),
+      y = up * VIEW_Z + near * VIEW_Y,
+      z = Math.max(20, near * VIEW_Z - up * VIEW_Y);
+    return { yaw: Math.atan2(x, z), pitch: -Math.atan2(y, Math.hypot(x, z)) };
+  }
+  // The head turns to the tip, and the eyes go the rest of the way.
+  glance(input, dt, unit) {
+    const tip = this.toward(input, unit),
+      yaw = turnBy(this.yaw, this.going ? this.heading : tip.yaw),
+      { pitch } = tip,
+      head = { yaw: clamp(0.75 * yaw, -0.8, 0.8), pitch: clamp(0.6 * pitch, this.under ? -0.6 : -0.35, 0.3) },
+      weight = GAZE[this.move] || 0,
+      to = {
+        yaw: weight * head.yaw,
+        pitch: weight * head.pitch,
+        x: weight * clamp(2.2 * (yaw - head.yaw), -1, 1),
+        y: weight * clamp(-2.2 * (pitch - head.pitch), -1, 1),
+      },
+      k = 1 - Math.exp(-dt * 14);
+    for (const key in to) this.look[key] = mix(this.look[key], to[key], k);
   }
   // The pose with everything that comes on top of the move.
   picture() {
-    const q = { ...this.pose, root: { ...this.pose.root }, eyes: { ...this.pose.eyes } };
+    const { pose, look } = this,
+      q = { ...pose, root: { ...pose.root }, head: { ...pose.head }, eyes: { ...pose.eyes } };
     q.root.yaw += this.yaw;
-    if (["idle", "sit", "loading"].includes(this.move)) {
-      q.eyes.lookX = this.look.x;
-      q.eyes.lookY = this.look.y;
-    }
+    q.head.yaw += look.yaw;
+    q.head.pitch += look.pitch;
+    if (GAZE[this.move]) Object.assign(q.eyes, { lookX: look.x, lookY: look.y });
     return q;
   }
 }

@@ -14,7 +14,7 @@
   [["twirl", 0.9], ["call", 0.5], ["slap", 0.12], ["dizzy", 2.8], ["loading", 1], ["sleep", 3]].forEach(([name, seconds], i) => {
     const move = name === "slap" ? "slapLeft" : name, e = new Effects(), cell = new OffscreenCanvas(216, 300), c = cell.getContext("2d"),
       poseAt = (s) => MOVES[move].pose(((s + (name === "slap" ? 0.18 : 0)) / MOVES[move].seconds) % 1);
-    e.event(name, landmarks(poseAt(0)));
+    e.event(name, { ...landmarks(poseAt(0)), hit: { x: 4, y: 12 } });
     for (let s = 0; s < seconds; s += 1 / 30) e.step(1 / 30, move, landmarks(poseAt(s)));
     c.setTransform(1.5, 0, 0, 1.5, 108, 250);
     drawSheep(c, poseAt(seconds), { coat: coatOf("classic") });

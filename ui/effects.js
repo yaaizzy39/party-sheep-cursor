@@ -61,10 +61,10 @@ export class Effects {
     this.bits.push({ kind, x, y, vx: spread(4, 9), vy: -15, turn: 0, spin: 0, age: 0, life: 2.4, size: 1, colour: pick(COLOURS), ...more });
   }
 
-  // Something the brain has reported. `at` says where the head and mouth are.
+  // Something the brain has reported. `at` says where the head and mouth are, and `at.hit` where a slap lands.
   event(name, at) {
     if (name === "twirl") this.confetti(at.head.x, at.head.y, 34, 150);
-    if (name === "slap") this.bits.push({ kind: "ring", x: 0, y: 12, vx: 0, vy: 0, age: 0, life: 0.38 });
+    if (name === "slap") this.bits.push({ kind: "ring", ...at.hit, vx: 0, vy: 0, age: 0, life: 0.38 });
     if (name === "call") this.bits.push({ kind: "bubble", x: 0, y: 0, vx: 0, vy: 0, age: 0, life: 1.35 });
   }
 
@@ -147,7 +147,7 @@ export class Effects {
   ring(g, k) {
     // Coloured sparks round the place where the hand came down.
     COLOURS.forEach((colour, i) => {
-      const a = ((i + 0.5) / COLOURS.length) * Math.PI,
+      const a = ((i + 0.5) / COLOURS.length) * TAU,
         from = 9 + 15 * Math.sqrt(k),
         to = from + 7 * (1 - k);
       g.lineCap = "round";
@@ -158,8 +158,8 @@ export class Effects {
         g.lineWidth = width;
         g.strokeStyle = c;
         g.beginPath();
-        g.moveTo(from * Math.cos(a), 0.45 * from * Math.sin(a));
-        g.lineTo(to * Math.cos(a), 0.45 * to * Math.sin(a));
+        g.moveTo(from * Math.cos(a), from * Math.sin(a));
+        g.lineTo(to * Math.cos(a), to * Math.sin(a));
         g.stroke();
       }
     });

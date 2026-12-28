@@ -67,9 +67,8 @@ const REST = {
 };
 // How far one cycle of steps carries it.
 const STRIDE = { walk: 36, run: 80 },
-  // When in a slap the hand lands, and how far in front.
-  SLAP_AT = 0.36,
-  REACH_Z = 34;
+  // When in a slap the hand lands.
+  SLAP_AT = 0.36;
 export { SLAP_AT };
 
 const clip = {};
@@ -120,7 +119,7 @@ const breathe = (q, t, beats = 2) => {
     return q;
   };
 
-// Standing about: sways, looks round, and once goes up on its toes to see better.
+// Standing about: sways, and once goes up on its toes to see better.
 clip.idle = (t) => {
   const q = flick(breathe(clone(STAND), t), t, 0.5),
     peek = win(t, 0.62, 0.84, 0.05);
@@ -128,7 +127,6 @@ clip.idle = (t) => {
   q.chest.x += 0.7 * sin(t);
   q.head.x += 0.4 * sin(t);
   q.head.roll += 0.05 * sin(t - 0.1);
-  q.head.yaw += 0.22 * (bump(t, 0.68, 0.07) - bump(t, 0.79, 0.06));
   q.pelvis.y += 1.6 * peek;
   q.chest.y += 2.6 * peek;
   q.head.y += 3.4 * peek;
@@ -334,7 +332,8 @@ const shake = (q, t, from, to) => {
 };
 clip.wake = (t) => shake(rouse(t), t, 0.76, 0.96);
 
-// The click: down into a crouch and a slap on the floor, right where the pointer is.
+// The click: a slap on the tip of the pointer. `aim` is where the hand lands; the lower that is, the
+// deeper the crouch. With `aim.up` that is overhead: it ducks first and then stretches up.
 const CROUCH = over(STAND, {
   pelvis: { y: 11.5, z: 0 },
   chest: { y: 19, z: 12 },
@@ -343,8 +342,12 @@ const CROUCH = over(STAND, {
   earL: { pitch: 0.2, splay: -0.3 },
   earR: { pitch: 0.2, splay: -0.3 },
 });
-const slap = (t, hands) => {
-  const down = ss(0, 0.26, t) * (1 - ss(0.62, 1, t)),
+const slap = (t, hands, aim) => {
+  const low = 1 - ss(4, 42, aim.y),
+    far = Math.hypot(aim.x, aim.z) || 1,
+    [toX, toZ] = [aim.x / far, aim.z / far];
+  const up = aim.up || 0,
+    down = ss(0, 0.26, t) * (1 - ss(0.62, 1, t)),
     // The arm is swung up behind the head first, then comes down fast.
     raise = ss(0, 0.2, t),
     fall = ss(0.24, SLAP_AT, t),
@@ -352,8 +355,26 @@ const slap = (t, hands) => {
     thud = t < SLAP_AT ? 0 : Math.exp(-(t - SLAP_AT) * 11) * Math.cos((t - SLAP_AT) * 34),
     q = clone(STAND);
   for (const part of ["pelvis", "chest", "head", "earL", "earR", "legL", "legR"])
-    for (const key in q[part]) q[part][key] = mix(STAND[part][key], CROUCH[part][key], down);
-  const wind = raise * (1 - fall);
+    for (const key in q[part]) q[part][key] = mix(STAND[part][key], CROUCH[part][key], down * low);
+  const wind = raise * (1 - fall) * (1 - up),
+    duck = up * raise * (1 - fall),
+    stretch = up * fall * (1 - lift);
+  // Higher up it leans over to the tip instead.
+  const lean = down * (1 - low) * (1 - 0.7 * up);
+  for (const [part, by, to] of [
+    ["pelvis", 5, 4],
+    ["chest", 8, 10],
+    ["head", 9, 7],
+  ])
+    q[part].y += to * stretch - by * duck;
+  for (const [part, by] of [
+    ["pelvis", 3],
+    ["chest", 9],
+    ["head", 6],
+  ]) {
+    q[part].x += by * lean * toX;
+    q[part].z += by * lean * toZ;
+  }
   q.chest.y += 5 * wind - 1.4 * thud;
   q.chest.z -= 4 * wind;
   q.head.y += 6 * wind - 2.6 * thud;
@@ -367,10 +388,11 @@ const slap = (t, hands) => {
   ]) {
     const rest = STAND[arm];
     if (hands.includes(arm)) {
-      const high = { x: s * 17, y: 68, z: 25 },
-        low = { x: s * (hands.length > 1 ? 7 : 4), y: 0, z: REACH_Z };
+      const land = { ...aim, x: aim.x + (hands.length > 1 ? 7 * s : 0) },
+        high = { x: mix(s * 17, land.x, 0.5), y: Math.max(68, land.y + 24), z: mix(25, land.z, 0.5) };
+      if (up) Object.assign(high, { x: s * 25, y: 34, z: 6 });
       for (const key of ["x", "y", "z"])
-        q[arm][key] = mix(mix(mix(rest[key], high[key], raise), low[key], fall), rest[key], lift);
+        q[arm][key] = mix(mix(mix(rest[key], high[key], raise), land[key], fall), rest[key], lift);
     } else {
       // The other hand rests on the knee.
       for (const [key, to] of [
@@ -378,15 +400,16 @@ const slap = (t, hands) => {
         ["y", 13],
         ["z", 11],
       ])
-        q[arm][key] = mix(rest[key], to, down);
+        q[arm][key] = mix(rest[key], to, down * low);
     }
   }
   q.eyes.open = 1 + 0.12 * wind - 0.9 * bump(t, SLAP_AT + 0.06, 0.13);
   return q;
 };
-clip.slapLeft = (t) => slap(t, ["armL"]);
-clip.slapRight = (t) => slap(t, ["armR"]);
-clip.slapBoth = (t) => slap(t, ["armL", "armR"]);
+const FLOOR = { x: 0, y: 0, z: 34 };
+clip.slapLeft = (t, aim = { ...FLOOR, x: 4 }) => slap(t, ["armL"], aim);
+clip.slapRight = (t, aim = { ...FLOOR, x: -4 }) => slap(t, ["armR"], aim);
+clip.slapBoth = (t, aim = FLOOR) => slap(t, ["armL", "armR"], aim);
 
 // Joy: a hopping twirl with both arms up.
 clip.twirl = (t) => {
