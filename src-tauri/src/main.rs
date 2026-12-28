@@ -8,11 +8,12 @@ use serde::Deserialize;
 use settings::{Settings, Store};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use tauri::{
-    menu::{MenuBuilder, MenuItemBuilder},
+    menu::{MenuBuilder, MenuItem, MenuItemBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry,
 };
 use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
 
 /// The first part is what Tauri sets by itself; the sheep may be heard without having been clicked.
@@ -48,10 +49,34 @@ fn get_settings(store: State<Store>) -> Settings {
 }
 
 #[tauri::command]
-fn set_settings(app: AppHandle, store: State<Store>, next: Settings) -> Result<(), String> {
+fn set_settings(app: AppHandle, store: State<Store>, mut next: Settings) -> Result<(), String> {
+    // That one has to be free to be taken, see set_hotkey.
+    next.hotkey = store.get().hotkey;
     let kept = store.set(&app, next)?;
     mouse::want_keys(kept.allows("type"));
     app.emit("settings", kept).map_err(|e| e.to_string())
+}
+
+/// Whether the shortcut is ours. Another program may have taken it first.
+#[tauri::command]
+fn hotkey_works(app: AppHandle, store: State<Store>) -> bool {
+    let hotkey = store.get().hotkey;
+    hotkey.is_empty() || app.global_shortcut().is_registered(hotkey.as_str())
+}
+
+/// Changes the shortcut, or keeps the old one if the new one cannot be had. Empty is none.
+#[tauri::command]
+fn set_hotkey(app: AppHandle, store: State<Store>, hotkey: String) -> Result<(), String> {
+    let mut next = store.get();
+    let keys = app.global_shortcut();
+    if !hotkey.is_empty() && !keys.is_registered(hotkey.as_str()) {
+        keys.register(hotkey.as_str()).map_err(|e| e.to_string())?;
+    }
+    if next.hotkey != hotkey && !next.hotkey.is_empty() && keys.is_registered(next.hotkey.as_str()) {
+        keys.unregister(next.hotkey.as_str()).map_err(|e| e.to_string())?;
+    }
+    next.hotkey = hotkey;
+    store.set(&app, next).map(|_| ())
 }
 
 #[tauri::command]
@@ -118,6 +143,25 @@ fn open_settings(app: &AppHandle) {
     });
 }
 
+/// The menu entry that shows or hides the sheep.
+struct HideItem(MenuItem<Wry>);
+
+/// Leaves only the usual pointer, or brings the sheep back.
+fn toggle_sheep(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("overlay") else { return };
+    let shown = !window.is_visible().unwrap_or(true);
+    if shown {
+        // What was clicked and typed in the meantime is no longer of interest.
+        mouse::look();
+        let _ = window.show();
+    } else {
+        mouse::tow(None);
+        let _ = window.hide();
+    }
+    let _ = app.emit_to("overlay", "shown", shown);
+    let _ = app.state::<HideItem>().0.set_text(if shown { "シープくんを隠す" } else { "シープくんを出す" });
+}
+
 fn make_tray(app: &AppHandle) -> tauri::Result<()> {
     let hide = MenuItemBuilder::with_id("hide", "シープくんを隠す").build(app)?;
     let menu = MenuBuilder::new(app)
@@ -129,20 +173,16 @@ fn make_tray(app: &AppHandle) -> tauri::Result<()> {
         .separator()
         .text("quit", "終了")
         .build()?;
+    app.manage(HideItem(hide));
     TrayIconBuilder::new()
     .icon(tauri::include_image!("icons/tray.png"))
     .tooltip("Party Sheep Cursor")
     .menu(&menu)
     .show_menu_on_left_click(false)
-    .on_menu_event(move |app, event| match event.id().as_ref() {
+    .on_menu_event(|app, event| match event.id().as_ref() {
         "settings" => open_settings(app),
         "quit" => app.exit(0),
-        "hide" => {
-            let Some(window) = app.get_webview_window("overlay") else { return };
-            let shown = window.is_visible().unwrap_or(true);
-            let _ = if shown { window.hide() } else { window.show() };
-            let _ = hide.set_text(if shown { "シープくんを出す" } else { "シープくんを隠す" });
-        }
+        "hide" => toggle_sheep(app),
         name => {
             let _ = app.emit_to("overlay", "do", name);
         }
@@ -161,15 +201,30 @@ fn main() {
         // Starting it a second time opens the settings.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| open_settings(app)))
         .plugin(tauri_plugin_autostart::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![tick, get_settings, set_settings, get_autostart, set_autostart, perform])
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        toggle_sheep(app);
+                    }
+                })
+                .build(),
+        )
+        .invoke_handler(tauri::generate_handler![tick, get_settings, set_settings, hotkey_works, set_hotkey, get_autostart, set_autostart, perform])
         .setup(|app| {
             let app = app.handle();
             let store = Store::load(app);
             mouse::want_keys(store.get().allows("type"));
+            let hotkey = store.get().hotkey;
             app.manage(store);
             mouse::watch();
             open_overlay(app)?;
             make_tray(app)?;
+            if !hotkey.is_empty() {
+                if let Err(error) = app.global_shortcut().register(hotkey.as_str()) {
+                    eprintln!("cannot have the shortcut {hotkey}: {error}");
+                }
+            }
             Ok(())
         })
         .build(tauri::generate_context!())

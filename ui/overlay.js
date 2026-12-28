@@ -15,14 +15,16 @@ const { invoke } = window.__TAURI__.core,
   FEET = { x: 0.5, y: 0.8 };
 
 let settings = await invoke("get_settings"),
-  brain = null;
+  brain = null,
+  shown = true;
 const apply = (next) => {
   settings = next;
   sound.volume = settings.volume;
 };
 apply(settings);
 await listen("settings", ({ payload }) => apply(payload));
-await listen("do", ({ payload }) => brain?.ask(payload));
+await listen("do", ({ payload }) => shown && brain?.ask(payload));
+await listen("shown", ({ payload }) => (shown = payload));
 sound.start();
 
 function draw() {
@@ -44,7 +46,8 @@ let before = performance.now(),
 async function frame(now) {
   // Quiet moments need fewer pictures.
   const pace = brain?.going || brain?.hold || brain?.slapping || brain?.move === "type" ? 0 : brain?.move === "sleep" ? 70 : 28;
-  if (now - before >= pace) {
+  // While hidden it rests, and makes no sound.
+  if (shown && now - before >= pace) {
     const dt = Math.min(0.1, (now - before) / 1000),
       dpr = devicePixelRatio,
       cornerAt = ({ x, y }) => ({

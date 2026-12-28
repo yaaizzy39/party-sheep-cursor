@@ -122,6 +122,47 @@ $("autostart").addEventListener("change", async () => {
   }
 });
 
+// ---- The shortcut that shows or hides the sheep ----
+
+const HOTKEY_HINT = "隠している間は、ふつうのマウスポインターだけになります。変えるには、キーの表示を押します。",
+  KEY_NAMES = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" },
+  keyName = (code) => KEY_NAMES[code] || code.replace(/^(Key|Digit)/, "");
+let asking = false;
+function showHotkey(note = HOTKEY_HINT) {
+  $("hotkey").textContent = asking ? "キーを押してください" : settings.hotkey ? settings.hotkey.split("+").map(keyName).join(" + ") : "なし";
+  $("hotkey").classList.toggle("asking", asking);
+  $("no-hotkey").disabled = !settings.hotkey;
+  $("hotkey-note").textContent = note;
+}
+function ask(on) {
+  asking = on;
+  showHotkey(on ? "Ctrl、Alt、Shift のうち 2 つ以上と、文字、数字、F1〜F12、矢印のどれかを組み合わせます。Esc でやめます。" : undefined);
+}
+async function setHotkey(hotkey) {
+  asking = false;
+  try {
+    await invoke("set_hotkey", { hotkey });
+    settings.hotkey = hotkey;
+    showHotkey();
+  } catch (error) {
+    console.error(error);
+    showHotkey("設定できませんでした。ほかのアプリが使っているかもしれません。別の組み合わせをお試しください。");
+  }
+}
+$("hotkey").addEventListener("click", () => ask(!asking));
+$("hotkey").addEventListener("blur", () => asking && ask(false));
+$("no-hotkey").addEventListener("click", () => setHotkey(""));
+$("hotkey").addEventListener("keydown", (event) => {
+  if (!asking || event.key === "Tab") return;
+  event.preventDefault();
+  if (event.code === "Escape") return ask(false);
+  const held = [event.ctrlKey && "Ctrl", event.altKey && "Alt", event.shiftKey && "Shift"].filter(Boolean);
+  // With a single one, it would take away the likes of Ctrl+C from every program.
+  if (event.repeat || event.metaKey || held.length < 2 || !/^(Key[A-Z]|Digit\d|F([1-9]|1[0-2])|Arrow\w+)$/.test(event.code)) return;
+  setHotkey([...held, event.code].join("+"));
+});
+showHotkey((await invoke("hotkey_works")) ? undefined : "このキーは、ほかのアプリが使っているため効きません。別の組み合わせに変えてください。");
+
 // ---- The sheep on its stage ----
 
 const stage = $("stage"),

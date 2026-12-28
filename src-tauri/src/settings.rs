@@ -36,6 +36,8 @@ pub struct Settings {
     pub border: bool,
     /// What the sheep shall not do, by the names in ui/actions.js.
     pub off: Vec<String>,
+    /// Shows or hides the sheep from any program, such as "Ctrl+Alt+KeyP". Empty is none.
+    pub hotkey: String,
 }
 
 impl Settings {
@@ -46,7 +48,7 @@ impl Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { coat: "classic".into(), fur: String::new(), skin: String::new(), saved: Vec::new(), size: 0.9, volume: 0.4, border: true, off: Vec::new() }
+        Self { coat: "classic".into(), fur: String::new(), skin: String::new(), saved: Vec::new(), size: 0.9, volume: 0.4, border: true, off: Vec::new(), hotkey: "Ctrl+Alt+KeyP".into() }
     }
 }
 
@@ -109,7 +111,14 @@ mod tests {
         let s = serde_json::from_str::<Settings>(r#"{"size": 99, "volume": -1}"#).unwrap().checked();
         assert_eq!((s.size, s.volume, s.coat.as_str(), s.border), (1.5, 0.0, "classic", true));
         assert!(s.allows("type"));
+        assert_eq!(s.hotkey, "Ctrl+Alt+KeyP");
         assert_eq!((s.fur.as_str(), s.skin.as_str()), ("", ""));
+    }
+
+    #[test]
+    fn can_be_without_hotkey() {
+        let s = serde_json::from_str::<Settings>(r#"{"hotkey": ""}"#).unwrap().checked();
+        assert_eq!(s.hotkey, "");
     }
 
     #[test]
