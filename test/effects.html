@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<title>Effects</title>
+<style>body{margin:0;background:#8fb0c8}canvas{display:block}</style>
+<!-- The moves that have effects, a moment after they began. -->
+<canvas id="sheet" width="1300" height="300"></canvas>
+<script type="module">
+  import { Effects } from "../ui/effects.js";
+  import { MOVES } from "../ui/moves.js";
+  import { drawSheep, landmarks } from "../ui/sheep.js";
+  import { coatOf } from "../ui/coats.js";
+  const g = document.getElementById("sheet").getContext("2d");
+  [["twirl", 0.9], ["call", 0.5], ["slap", 0.12], ["dizzy", 2.8], ["loading", 1], ["sleep", 3]].forEach(([name, seconds], i) => {
+    const move = name === "slap" ? "slapLeft" : name, e = new Effects(), cell = new OffscreenCanvas(216, 300), c = cell.getContext("2d"),
+      poseAt = (s) => MOVES[move].pose(((s + (name === "slap" ? 0.18 : 0)) / MOVES[move].seconds) % 1);
+    e.event(name, landmarks(poseAt(0)));
+    for (let s = 0; s < seconds; s += 1 / 30) e.step(1 / 30, move, landmarks(poseAt(s)));
+    c.setTransform(1.5, 0, 0, 1.5, 108, 250);
+    drawSheep(c, poseAt(seconds), { coat: coatOf("classic") });
+    e.draw(c, move, landmarks(poseAt(seconds)));
+    g.drawImage(cell, i * 216, 0);
+  });
+</script>
+</html>

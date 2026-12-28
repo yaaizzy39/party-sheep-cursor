@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- The app's icon, 1024 x 1024: npx tauri icon turns a picture of it into src-tauri/icons. -->
+<style>html,body{margin:0;background:transparent}canvas{display:block}</style>
+<canvas id="c" width="1024" height="1024"></canvas>
+<script type="module">
+  import { MOVES, over } from "../ui/moves.js";
+  import { drawSheep } from "../ui/sheep.js";
+  import { coatOf } from "../ui/coats.js";
+  const g = document.getElementById("c").getContext("2d"),
+    fall = [["#FF5D8F",110,250,.5],["#FFC53D",890,190,-.4],["#3DC9A5",930,470,.9],["#4F9DFF",70,560,-.7],["#A06BFF",250,110,.2],["#FF8A3D",750,90,1]];
+  g.save();
+  g.beginPath(); g.roundRect(24, 24, 976, 976, 220); g.clip();
+  const sky = g.createLinearGradient(0, 0, 0, 1024);
+  sky.addColorStop(0, "#FFE28A"); sky.addColorStop(1, "#FF9FB8");
+  g.fillStyle = sky; g.fillRect(0, 0, 1024, 1024);
+  for (const [c, x, y, a] of fall) { g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = c; g.beginPath(); g.roundRect(-46, -26, 92, 52, 10); g.fill(); g.restore(); }
+  const sheep = new OffscreenCanvas(1024, 1024), s = sheep.getContext("2d"),
+    pose = over(MOVES.idle.pose(0), { eyes: { happy: 1 }, mouth: { open: 0.8 }, shadow: { alpha: 0 } });
+  s.translate(512, 1060); s.scale(9, 9);
+  drawSheep(s, pose, { coat: coatOf("classic") });
+  g.drawImage(sheep, 0, 0);
+  g.restore();
+</script>

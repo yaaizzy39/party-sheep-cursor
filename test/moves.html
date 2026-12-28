@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<title>Moves</title>
+<style>body{margin:0;background:#8fb0c8;font:13px sans-serif}canvas{display:block}</style>
+<canvas id="sheet"></canvas><p id="note"></p>
+<!-- Every move at a few moments. ?coat=pink picks a colour, ?only=walk,run some of the moves. -->
+<script type="module">
+  import { MOVES } from "../ui/moves.js";
+  import { drawSheep } from "../ui/sheep.js";
+  import { coatOf } from "../ui/coats.js";
+  const ask = new URLSearchParams(location.search),
+    names = (ask.get("only") || Object.keys(MOVES).join()).split(","),
+    COLUMNS = 8, W = 170, H = 190, SCALE = 1.35,
+    sheet = document.getElementById("sheet"), g = sheet.getContext("2d");
+  sheet.width = W * COLUMNS;
+  sheet.height = H * names.length;
+  let spent = 0;
+  names.forEach((name, row) => {
+    for (let i = 0; i < COLUMNS; i++) {
+      const cell = new OffscreenCanvas(W, H), c = cell.getContext("2d"), t = i / COLUMNS;
+      c.translate(W / 2, H - 28);
+      c.scale(SCALE, SCALE);
+      const from = performance.now();
+      drawSheep(c, MOVES[name].pose(t), { coat: coatOf(ask.get("coat")) });
+      spent += performance.now() - from;
+      g.drawImage(cell, i * W, row * H);
+      g.fillText(`${name} ${t.toFixed(2)}`, i * W + 6, row * H + 12);
+    }
+  });
+  document.getElementById("note").textContent = `${(spent / names.length / COLUMNS).toFixed(1)} ms per picture`;
+</script>
+</html>
