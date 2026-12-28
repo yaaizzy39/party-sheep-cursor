@@ -129,11 +129,12 @@ fn make_tray(app: &AppHandle) -> tauri::Result<()> {
         .separator()
         .text("quit", "終了")
         .build()?;
-    let mut tray = TrayIconBuilder::new().tooltip("Party Sheep Cursor").menu(&menu).show_menu_on_left_click(false);
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
-    tray.on_menu_event(move |app, event| match event.id().as_ref() {
+    TrayIconBuilder::new()
+    .icon(tauri::include_image!("icons/tray.png"))
+    .tooltip("Party Sheep Cursor")
+    .menu(&menu)
+    .show_menu_on_left_click(false)
+    .on_menu_event(move |app, event| match event.id().as_ref() {
         "settings" => open_settings(app),
         "quit" => app.exit(0),
         "hide" => {

@@ -50,6 +50,7 @@ npm run look     # 動きの一覧をブラウザーで見る (http://127.0.0.1:
 | `ui/space.js` | ベクトル計算とカメラ |
 | `ui/overlay.*`, `ui/settings.*` | シープくんの窓と設定画面 |
 | `ui/actions.js` | 設定でオン・オフできる動作の一覧 |
+| `images/make_icon.py` | アイコンを元の絵から作る (Python、Pillow、numpy、scipy) |
 | `src-tauri/src/mouse.rs` | マウスの監視と、文字キーの回数 |
 | `src-tauri/src/settings.rs` | 設定の保存 |
 | `src-tauri/src/main.rs` | 窓、トレイメニュー、UI から呼ぶコマンド |
