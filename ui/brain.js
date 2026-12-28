@@ -1,16 +1,18 @@
 // Decides what the sheep does: where it goes, which move it plays and how its pose looks right now.
 // Nothing here touches the screen, so test/brain.test.mjs can run it on its own.
 import { TAU, VIEW_Y, VIEW_Z, clamp, mix, smooth } from "./space.js";
-import { MOVES, SLAP_AT, blend } from "./moves.js";
+import { MOVES, SLAP_AT, blend, clone } from "./moves.js";
 
 // All distances are in the sheep's units and get multiplied by `unit`, the pixels in one of them.
 const BESIDE = 58, // from the pointer to the sheep's feet, sideways
   BELOW = 50, // and downwards
   LEEWAY = 45, // how far the pointer may wander before the sheep follows
   BODY = { wide: 34, tall: 95 },
+  EARS = 42, // how far aside it still hides the pointer
   RUN_FROM = 190, // units per second
   SIT_AFTER = 7, // seconds without any input
   SLEEP_AFTER = 45,
+  UNCOVER_AFTER = 0.4, // seconds the pointer rests on the sheep until that steps off its tip
   FADE = 0.16,
   // To slap the tip of the pointer the feet have to be this far beside and below it.
   STRIKE = { near: 34, far: 46, above: 8, below: 58 },
@@ -19,10 +21,16 @@ const BESIDE = 58, // from the pointer to the sheep's feet, sideways
   UNDER = { enter: 85, leave: 70, wide: 0.8, below: 98, aside: 22 },
   STRIKE_UP = { near: 14, far: 34, low: 78, high: 104 },
   LUNGE = 170, // how far it jumps for that; from farther away it runs first
+  DRAG = 8, // how far the pointer goes with the button held until that is a drag
+  // Where the feet are from the pointer while dragging: sideways, and up or down with the hands on the very tip.
+  TOW = { beside: 20, below: 40 },
+  TOW_UPRIGHT = { beside: 29, below: 27 },
   HAND = 4, // from the sole of a hand to its middle
   // How much of its attention the pointer gets during a move.
   GAZE = { idle: 1, sit: 1, loading: 0.5, walk: 1, run: 1, slapLeft: 1, slapRight: 1, tug: 1 };
 
+// 0 for a movement to the side, 1 for one up or down.
+const steep = (x, y) => smooth(Math.abs(y) / (Math.hypot(x, y) || 1), 0.6, 0.9);
 const turnBy = (from, to) => to - from - TAU * Math.round((to - from) / TAU);
 
 // Counts how often a movement turns back within a while.
@@ -55,7 +63,7 @@ export class Brain {
   constructor(input, unit) {
     this.side = 1;
     const { x, y } = this.home(input, input.area, unit);
-    Object.assign(this, { x, y, yaw: 0, heading: 0, speed: 0, going: false });
+    Object.assign(this, { x, y, yaw: 0, heading: 0, speed: 0, going: false, aside: false });
     this.move = "idle";
     this.t = 0;
     this.now = 0;
@@ -69,6 +77,9 @@ export class Brain {
     this.roll = { at: 0, to: 0, still: 1 };
     this.slaps = [];
     this.hold = null;
+    this.grip = null; // while dragging: from the pointer to its feet, in pixels
+    this.haul = null; // and how it walks along: speed, time in the cycle of steps, which way, how much,
+    // and `upright`: how far the drag goes up or down and not sideways
     this.last = null;
     this.shake = new Turns(70, 0.9);
     this.stroke = new Turns(9, 1.6);
@@ -156,6 +167,7 @@ export class Brain {
       wheel = input.wheel || 0,
       stirred = moved > 0.5 || clicks || wheel;
     this.last = input;
+    this.went = { x: (input.x - last.x) / unit, y: (input.y - last.y) / unit };
     this.quiet = stirred || input.down ? 0 : this.quiet + dt;
 
     const dx = (input.x - this.x) / unit,
@@ -169,7 +181,7 @@ export class Brain {
       this.under = -dy > (this.under ? leave : enter) && Math.abs(dx) < wide * -dy + (this.under ? 15 : 0);
     }
     this.feelings(input, over, unit, moved);
-    this.hands(input, dt, unit);
+    this.hands(input, unit);
     this.wheel(wheel, dt);
     this.walk(input, over, dt, unit);
     this.rest(input);
@@ -180,8 +192,14 @@ export class Brain {
 
   // Shaking the pointer makes it dizzy, stroking the sheep makes it happy.
   feelings(input, over, unit, moved) {
+    // While something is dragged it only holds on.
+    if (input.down) {
+      this.shake.clear();
+      this.stroke.clear();
+      return;
+    }
     const shakes = this.shake.add(input.x / unit, this.now);
-    if (over && !input.down) {
+    if (over) {
       if (this.stroke.add(input.x / unit, this.now) >= 3 && !this.busy) {
         this.stroke.clear();
         this.shake.clear();
@@ -190,26 +208,34 @@ export class Brain {
     } else this.stroke.clear();
     if (moved && shakes >= 5 && this.move !== "dizzy" && this.move !== "wake") {
       this.shake.clear();
-      this.hold = null;
       this.ask("dizzy");
     }
   }
 
-  hands(input, dt, unit) {
+  hands(input, unit) {
     if (!input.down) {
       this.hold = null;
+      if (this.grip) {
+        // It lets go where the pointer is now; the window has been taken there already.
+        this.x = input.x + this.grip.x;
+        this.y = input.y + this.grip.y;
+        this.grip = this.haul = null;
+      }
       if (this.move === "tug") this.play("idle");
     } else {
-      this.hold ??= { x: input.x, y: input.y, for: 0 };
-      this.hold.for += dt;
+      this.hold ??= { x: input.x, y: input.y };
       const far = Math.hypot(input.x - this.hold.x, input.y - this.hold.y) / unit;
-      if (this.hold.for > 0.18 && far > 8 && !this.busy && !this.rolling) {
+      // Whatever it is doing, a drag comes first.
+      if (this.move !== "tug" && (this.grip || far > DRAG)) {
         this.going = false;
+        this.grip ??= { x: this.x - input.x, y: this.y - input.y };
+        this.haul ??= { x: 0, y: 0, t: 0, way: 1, much: 0, upright: steep(input.x - this.hold.x, input.y - this.hold.y) };
         this.slaps = [];
         this.play("tug");
       }
     }
-    if (input.middle && (!this.busy || this.slapping)) this.ask("call");
+    if (input.middle && this.move === "tug") this.events.push("call");
+    else if (input.middle && (!this.busy || this.slapping)) this.ask("call");
     if (this.move === "tug" || this.rolling) return;
     for (const [n, name] of [
       [input.left, "slapLeft"],
@@ -253,11 +279,16 @@ export class Brain {
 
   walk(input, over, dt, unit) {
     if (this.move === "tug") {
-      // Towed along, a little below and beside the pointer.
-      const k = 1 - Math.exp(-dt * 16);
-      this.x = mix(this.x, input.x + this.side * 20 * unit, k);
-      this.y = mix(this.y, input.y + 40 * unit, k);
-      this.yaw += turnBy(this.yaw, -0.45 * this.side) * k;
+      // Moves exactly as the pointer does. Only its place beside the pointer is reached little by little.
+      const k = 1 - Math.exp(-dt * 16),
+        { grip } = this,
+        { upright } = this.haul;
+      grip.x = mix(grip.x, this.side * mix(TOW.beside, TOW_UPRIGHT.beside, upright) * unit, k);
+      grip.y = mix(grip.y, mix(TOW.below, TOW_UPRIGHT.below, upright) * unit, k);
+      this.x = input.x + grip.x;
+      this.y = input.y + grip.y;
+      this.tip = { x: -grip.x / unit, y: -grip.y / unit };
+      this.trudge(dt);
       return;
     }
     if (this.slapping) {
@@ -265,19 +296,33 @@ export class Brain {
       return;
     }
     // It does not back away from a pointer that comes nearer, but turns with it and follows when it has passed.
+    const free = !this.busy && !this.rolling,
+      room = this.room(input.area, unit);
+    // But it would hide what a pointer resting on it points at, so then it steps off, to the nearer side.
+    if (!this.going || !this.quiet) this.aside = false;
+    const hidden = over || (Math.abs(input.x - this.x) < EARS * unit && input.y < this.y && input.y > this.y - BODY.tall * unit);
+    if (hidden && free && !this.going && this.quiet > UNCOVER_AFTER) {
+      this.going = this.aside = true;
+      this.side = this.x < input.x ? -1 : 1;
+    }
     const beside = clamp(this.beside(input, unit), STRIKE.near, BESIDE),
-      room = this.room(input.area, unit),
-      home = this.under
+      // From under a pointer at its head it only has to go down a little, if the screen does not end there.
+      sideways = this.aside && !(this.under && input.y + UNDER.below * unit <= room.bottom),
+      full = this.home(input, input.area, unit, sideways ? BESIDE : beside),
+      // Sideways it only goes up or down as far as it would have to follow right afterwards.
+      slack = (LEEWAY - 5) * unit,
+      home = sideways
+        ? { x: full.x, y: clamp(clamp(this.y, full.y - slack, full.y + slack), room.top, room.bottom) }
+        : this.under
         ? {
             x: clamp(clamp(this.x, input.x - UNDER.aside * unit, input.x + UNDER.aside * unit), room.left, room.right),
             y: clamp(input.y + UNDER.below * unit, room.top, room.bottom),
           }
-        : this.home(input, input.area, unit, beside),
+        : full,
       ex = home.x - this.x,
       ey = home.y - this.y;
-    const free = !this.busy && !this.rolling,
-      // A slap at the edge can take it there.
-      outside = this.x < room.left - 1 || this.x > room.right + 1 || this.y < room.top - 1 || this.y > room.bottom + 1;
+    // A slap at the edge can take it there.
+    const outside = this.x < room.left - 1 || this.x > room.right + 1 || this.y < room.top - 1 || this.y > room.bottom + 1;
     if (!this.going && free && (outside || (!over && (Math.abs(ex) > LEEWAY * unit || Math.abs(ey) > LEEWAY * unit)))) this.going = true;
     if (this.going && free) {
       const far = Math.hypot(ex, ey),
@@ -316,6 +361,44 @@ export class Brain {
     this.speed = 0;
     const rest = GAZE[this.move] ? (this.under ? 1 : 0.45) * this.toward(input, unit).yaw : -0.24 * this.side;
     this.yaw += turnBy(this.yaw, this.busy || this.rolling ? 0 : rest) * (1 - Math.exp(-dt * 8));
+  }
+
+  // The steps while dragging. It keeps facing the pointer and so walks backwards when towed the other way.
+  trudge(dt) {
+    const { haul, went } = this,
+      k = 1 - Math.exp(-dt * 12);
+    if (dt > 0) {
+      haul.x = mix(haul.x, went.x / dt, k);
+      haul.y = mix(haul.y, went.y / dt, k);
+    }
+    const speed = Math.hypot(haul.x, haul.y),
+      // Sideways it turns more, so that the steps go where it goes.
+      aside = speed > 1 ? Math.abs(haul.x) / speed : 0;
+    haul.much = smooth(speed, 6, 40);
+    // A pause does not change how it holds on.
+    if (speed > 20) haul.upright = mix(haul.upright, steep(haul.x, haul.y), 1 - Math.exp(-dt * 7));
+    this.yaw += turnBy(this.yaw, -mix(mix(0.45, 1.05, haul.much * aside), 1.05, haul.upright) * this.side) * k;
+    const ahead = speed > 1 ? (haul.x * Math.sin(this.yaw) + haul.y * Math.cos(this.yaw)) / speed : 0;
+    if (Math.abs(ahead) > 0.2) haul.way = Math.sign(ahead);
+    // Faster steps than this could not be made out.
+    haul.t += haul.way * Math.min(speed / MOVES.haul.stride, 3.2) * dt;
+  }
+
+  // Puts both hands on the tip, as far as the drag goes up or down.
+  grasp(q) {
+    const { x, y } = this.tip,
+      [c, s] = [Math.cos(this.yaw), Math.sin(this.yaw)],
+      // As deep in the scene as it is straight in front of the body.
+      z = clamp((x * c) / (Math.abs(s) > 0.1 ? s : -0.1 * this.side), 8, 26),
+      hand = { x: x * c - z * s, y: (z * VIEW_Y - y) / VIEW_Z - HAND, z: x * s + z * c },
+      { upright } = this.haul,
+      held = clone(q);
+    for (const [arm, way] of [
+      ["armL", 1],
+      ["armR", -1],
+    ])
+      Object.assign(held[arm], { x: hand.x + 4 * way, y: hand.y + 1.5 * way, z: hand.z });
+    return blend(q, held, upright);
   }
 
   // Jumps to where the hand gets to the tip, and is there when it lands. The tip may still move until then.
@@ -362,6 +445,7 @@ export class Brain {
     const { pose } = MOVES[this.move],
       t = this.rolling ? this.roll.at : MOVES[this.move].loop ? this.t % 1 : this.t;
     let q = this.slapping ? pose(t, this.aim()) : pose(t);
+    if (this.move === "tug" && this.haul) q = this.grasp(blend(q, MOVES.haul.pose(this.haul.t), this.haul.much));
     this.fade = Math.min(1, this.fade + dt / FADE);
     if (this.old && this.fade < 1) q = blend(this.old, q, this.fade * this.fade * (3 - 2 * this.fade));
     else this.old = null;

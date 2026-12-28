@@ -151,6 +151,24 @@ test("turns with a pointer that passes by instead of backing away", () => {
   });
   assert.ok(b.yaw > 0);
 });
+test("steps off the tip of a pointer that rests on it, a little and only once", () => {
+  for (const from of [[900, 500], [0, 0], [1919, 0], [0, 1079], [1919, 1079], [900, 1079]])
+    for (const dx of [-40, -30, -10, 0, 10, 30, 40]) for (const dy of [-4, -20, -50, -80, -94]) {
+      const b = settled();
+      run(b, 5, () => ({ x: from[0], y: from[1] }));
+      const { x, y } = b, tip = { x: x + dx, y: y + dy }, name = `${from} ${dx},${dy}`;
+      run(b, 0.3, () => tip);
+      if (Math.abs(dx) < 34) assert.deepEqual([b.x, b.y], [x, y], name);
+      run(b, 2, () => tip);
+      assert.equal(b.move, "idle");
+      assert.ok(Math.abs(tip.x - b.x) > 50 || b.y - tip.y > 94, `${name}: ${tip.x - b.x},${tip.y - b.y}`);
+      assert.ok(Math.hypot(b.x - x, b.y - y) < 115, name);
+      assert.ok(b.x > 40 && b.x < 1880 && b.y > 90 && b.y < 1080, name);
+      const at = [b.x, b.y];
+      run(b, 3, () => tip);
+      assert.deepEqual([b.x, b.y], at, name);
+    }
+});
 test("is happy when stroked and dizzy when the pointer is shaken", () => {
   const b = settled();
   assert.ok(run(b, 2, (t) => ({ x: b.x + 14 * Math.sin(t * 9), y: b.y - 50 })).seen.has("twirl"));
@@ -182,6 +200,84 @@ test("tugs while dragging, and lets go", () => {
   assert.equal(b.move, "tug");
   run(b, 3, () => ({ x: 1050 }));
   assert.equal(b.move, "idle");
+});
+test("moves exactly with the pointer while dragging, right after the click", () => {
+  // On a winding way it changes its hold little by little, while the pointer goes some 25 pixels at a time.
+  for (const [tip, drift] of [
+    [(t) => ({ x: 900 + 900 * t, y: 500 }), 0.1],
+    [(t) => ({ x: 900, y: 500 + 600 * t }), 0.1],
+    [(t) => ({ x: 900 + 900 * t, y: 500 + 200 * Math.sin(9 * t) }), 2],
+  ]) {
+    const b = settled();
+    let before = null, at;
+    run(b, 0.8, (t, i) => {
+      // `at` is what the sheep has just reacted to. Once settled, it keeps its distance to the pixel.
+      if (at && i > 3) assert.equal(b.move, "tug");
+      if (at && t > 0.5) {
+        const gap = [b.x - at.x, b.y - at.y];
+        if (before) assert.ok(Math.hypot(gap[0] - before[0], gap[1] - before[1]) < drift);
+        before = gap;
+      }
+      at = tip(t);
+      return { ...at, down: true, left: i === 0 ? 1 : 0 };
+    });
+    // Letting go during a fast movement does not leave it behind either.
+    const { x, y } = b.grip;
+    run(b, 1 / 60, () => ({ x: 1700, y: 600 }));
+    assert.equal(b.move, "idle");
+    assert.deepEqual([b.x, b.y], [1700 + x, 600 + y]);
+  }
+});
+test("walks along while dragging, backwards when towed away, and stands when the pointer rests", () => {
+  for (const way of [1, -1]) {
+    const b = settled(), feet = { legL: 0, legR: 0 };
+    run(b, 1.5, (t) => {
+      if (t > 0.3) for (const leg in feet) feet[leg] = Math.max(feet[leg], b.pose[leg].y);
+      return { x: 900 + way * 200 * t, down: true };
+    });
+    assert.ok(feet.legL > 5 && feet.legR > 5);
+    // It is on the right of the pointer, facing left.
+    assert.equal(Math.sign(b.haul.t), -way);
+    const x = 900 + way * 300;
+    run(b, 1, () => ({ x, down: true }));
+    const { t } = b.haul;
+    run(b, 1, () => ({ x, down: true }));
+    assert.equal(b.move, "tug");
+    assert.ok(Math.abs(b.haul.t - t) < 0.01 && b.pose.legL.y < 0.1 && b.pose.legR.y < 0.1);
+  }
+});
+test("holds the very tip with both hands while dragging up or down, also in a pause", () => {
+  for (const side of [1, -1]) for (const way of [1, -1]) {
+    const b = settled();
+    if (side < 0) run(b, 3, () => ({ x: 1200 }));
+    assert.equal(b.side, side);
+    const from = side < 0 ? 1200 : 900;
+    let tip = null;
+    run(b, 2, (t) => {
+      if (t > 0.6) for (const arm of ["armL", "armR"]) {
+        const hand = handAt(b, arm);
+        assert.ok(Math.hypot(hand.x - tip.x, hand.y - tip.y) < 5, `${side} ${way} ${arm}: ${hand.x - tip.x},${hand.y - tip.y}`);
+      }
+      tip = { x: from, y: 500 + way * 200 * Math.min(t, 1.2) };
+      return { ...tip, down: true };
+    });
+  }
+});
+test("a drag interrupts other moves and shaking does not end it", () => {
+  for (const name of ["twirl", "dizzy", "call", "wake"]) {
+    const b = settled();
+    b.ask(name);
+    run(b, 0.2, (t) => ({ x: 900 + 300 * t, down: true }));
+    assert.equal(b.move, "tug", name);
+  }
+  const b = settled(), { seen } = run(b, 2, (t) => ({ x: 900 + 200 * Math.sin(t * 25), down: true }));
+  assert.ok(!seen.has("dizzy"));
+  assert.equal(b.move, "tug");
+});
+test("a click that hardly moves is still a slap", () => {
+  const { seen, events } = run(settled(), 1, (t, i) => ({ x: 900 + Math.min(i, 5), left: i ? 0 : 1, down: i < 20 }));
+  assert.ok(!seen.has("tug"));
+  assert.equal(events.filter((e) => e === "slap").length, 1);
 });
 test("waits with the system and calls on a middle click", () => {
   const b = settled();

@@ -4,8 +4,12 @@ use serde::Serialize;
 use std::{
     ffi::c_void,
     mem::size_of,
-    sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::Relaxed},
+    sync::{
+        atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::Relaxed},
+        Mutex,
+    },
     thread,
+    time::{Duration, Instant},
 };
 use windows::{
     core::{w, Result},
@@ -29,6 +33,11 @@ static RIGHT: AtomicU32 = AtomicU32::new(0);
 static MIDDLE: AtomicU32 = AtomicU32::new(0);
 static DOWN: AtomicBool = AtomicBool::new(false);
 static WHEEL: AtomicI32 = AtomicI32::new(0);
+// The window that goes along with the pointer during a drag, and where its corner is from there.
+static TOWED: Mutex<Option<(isize, i32, i32)>> = Mutex::new(None);
+static TOWED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+// Some mice report thousands of times per second, which is more than any screen shows.
+const TOW_EVERY: Duration = Duration::from_millis(3);
 
 #[derive(Serialize)]
 pub struct Area {
@@ -40,8 +49,8 @@ pub struct Area {
 
 #[derive(Serialize)]
 pub struct Mouse {
-    x: i32,
-    y: i32,
+    pub x: i32,
+    pub y: i32,
     left: u32,
     right: u32,
     middle: u32,
@@ -109,6 +118,7 @@ unsafe extern "system" fn receive(window: HWND, message: u32, w: WPARAM, l: LPAR
         if read != u32::MAX && read > 0 && input.header.dwType == RIM_TYPEMOUSE.0 {
             let buttons = input.data.mouse.Anonymous.Anonymous;
             note(buttons.usButtonFlags as u32, buttons.usButtonData as i16);
+            pull();
         }
     }
     DefWindowProcW(window, message, w, l)
@@ -133,6 +143,31 @@ fn note(flags: u32, data: i16) {
     }
     if flags & RI_MOUSE_WHEEL != 0 {
         WHEEL.fetch_sub(data as i32, Relaxed);
+    }
+}
+
+/// Sets which window goes along with the pointer while the left button is held.
+pub fn tow(window: Option<(isize, i32, i32)>) {
+    *TOWED.lock().unwrap() = window;
+}
+
+/// Moves that window right when the mouse moves, without waiting for the next picture.
+fn pull() {
+    let Some((window, x, y)) = *TOWED.lock().unwrap() else { return };
+    if !DOWN.load(Relaxed) {
+        return;
+    }
+    let mut last = TOWED_AT.lock().unwrap();
+    if last.is_some_and(|t| t.elapsed() < TOW_EVERY) {
+        return;
+    }
+    *last = Some(Instant::now());
+    let mut at = POINT::default();
+    unsafe {
+        if GetCursorPos(&mut at).is_ok() {
+            let flags = SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_ASYNCWINDOWPOS;
+            let _ = SetWindowPos(HWND(window as *mut c_void), None, at.x + x, at.y + y, 0, 0, flags);
+        }
     }
 }
 

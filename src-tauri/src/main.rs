@@ -25,17 +25,21 @@ struct Corner {
 }
 
 /// Called for every picture: moves the sheep's window and tells what the mouse does.
+/// When `held`, the corner is relative to the pointer, and the window follows that between the calls too.
 #[tauri::command]
-fn tick(window: WebviewWindow, corner: Option<Corner>) -> Result<Mouse, String> {
+fn tick(window: WebviewWindow, corner: Option<Corner>, held: bool) -> Result<Mouse, String> {
     static CALLS: AtomicU32 = AtomicU32::new(0);
+    let mouse = mouse::look();
     if let Some(Corner { x, y }) = corner {
         let handle = HWND(window.hwnd().map_err(|e| e.to_string())?.0);
+        mouse::tow(held.then_some((handle.0 as isize, x, y)));
+        let (x, y) = if held { (mouse.x + x, mouse.y + y) } else { (x, y) };
         // Now and then it gets back in front of others that also want to be on top.
         let front = CALLS.fetch_add(1, Relaxed) % 100 == 0;
         let flags = SWP_NOSIZE | SWP_NOACTIVATE | if front { SET_WINDOW_POS_FLAGS(0) } else { SWP_NOZORDER };
         unsafe { SetWindowPos(handle, Some(HWND_TOPMOST), x, y, 0, 0, flags) }.map_err(|e| e.to_string())?;
     }
-    Ok(mouse::look())
+    Ok(mouse)
 }
 
 #[tauri::command]

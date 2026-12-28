@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<title>Dragging</title>
+<style>body{margin:0;background:#8fb0c8}canvas{display:block}</style>
+<canvas id="sheet"></canvas>
+<!-- Holding on to the tip of the pointer, which is where the red lines cross, while it is dragged each way. -->
+<script type="module">
+  import { Brain } from "../ui/brain.js";
+  import { drawSheep } from "../ui/sheep.js";
+  import { coatOf } from "../ui/coats.js";
+  const WAYS = { right: [1, 0], left: [-1, 0], down: [0, 1], up: [0, -1], rest: [0, 0] },
+    COLUMNS = 8, W = 170, H = 190, SCALE = 1.35,
+    area = { left: 0, top: 0, right: 4000, bottom: 4000 },
+    sheet = document.getElementById("sheet"), g = sheet.getContext("2d");
+  sheet.width = W * COLUMNS;
+  sheet.height = H * 5;
+  Object.entries(WAYS).forEach(([name, [wx, wy]], row) => {
+    // The left half has the sheep on the right of the pointer, the right half on the left.
+    for (const side of [1, -1]) {
+      const at = (t) => ({ x: 2000 + 250 * t * wx, y: 2000 + 250 * t * wy, left: 0, right: 0, middle: 0, wheel: 0, area }),
+        b = new Brain(at(0), 1);
+      b.side = side;
+      b.x = 2000 + side * 58;
+      b.step(1 / 60, { ...at(0), down: true }, 1);
+      b.step(1 / 60, { ...at(0), x: 2009, down: true }, 1);
+      for (let i = 0, n = 0; n < 4; i++) {
+        const input = { ...at(i / 60), down: true };
+        b.step(1 / 60, input, 1);
+        if (i < 60 || i % 9) continue;
+        const cell = new OffscreenCanvas(W, H), c = cell.getContext("2d"), x = W / 2, y = H - 28;
+        c.translate(x, y);
+        c.scale(SCALE, SCALE);
+        drawSheep(c, b.picture(), { coat: coatOf() });
+        const col = (side > 0 ? 0 : 4) + n++, tx = col * W + x + (input.x - b.x) * SCALE, ty = row * H + y + (input.y - b.y) * SCALE;
+        g.drawImage(cell, col * W, row * H);
+        g.fillText(name, col * W + 6, row * H + 12);
+        g.strokeStyle = "red";
+        g.beginPath();
+        g.moveTo(tx - 9, ty); g.lineTo(tx + 9, ty); g.moveTo(tx, ty - 9); g.lineTo(tx, ty + 9);
+        g.stroke();
+      }
+    }
+  });
+</script>
+</html>

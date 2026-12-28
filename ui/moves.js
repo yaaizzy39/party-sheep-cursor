@@ -596,6 +596,28 @@ clip.tug = (t) => {
   });
 };
 
+// Dragging something that moves: walks along with both hands still on it.
+clip.haul = (t) => {
+  const bounce = cos(2 * t - 0.5),
+    side = cos(t - 0.27),
+    q = over(STAND, {
+      pelvis: { x: 1.9 * side, y: 17 + 1.2 * bounce, z: -3 },
+      chest: { x: 1.2 * side, y: 30 + 1.4 * bounce, z: 4 },
+      head: { x: -0.6 * side, y: 56 + 1.7 * cos(2 * t - 0.6), z: 6, roll: 0.07 * cos(t - 0.33) },
+      armL: { x: 5, y: 30 + 0.8 * bounce, z: 28 },
+      armR: { x: -5, y: 27 + 0.8 * bounce, z: 27 },
+    });
+  for (const [leg, from] of [
+    ["legL", 0],
+    ["legR", 0.5],
+  ]) {
+    const f = step(t - from, STRIDE.walk, 0.55, 9);
+    Object.assign(q[leg], { z: f.z, y: f.y, curl: 0.6 * f.curl });
+  }
+  q.earL.splay = q.earR.splay = -0.15 + 0.22 * cos(2 * t - 0.85);
+  return q;
+};
+
 // How long each move takes in seconds. Walking and running go by the distance covered instead,
 // and rolling by how far the wheel is turned.
 export const MOVES = {
@@ -615,5 +637,7 @@ export const MOVES = {
   roll: { loop: true },
   call: { seconds: 1.3 },
   tug: { seconds: 1.3, loop: true },
+  // Not played by itself: the brain mixes it into the tug.
+  haul: { stride: STRIDE.walk, loop: true },
 };
 for (const name in MOVES) MOVES[name].pose = clip[name];

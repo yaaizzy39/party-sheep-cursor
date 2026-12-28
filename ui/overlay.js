@@ -43,17 +43,20 @@ let before = performance.now(),
   drawn = 0;
 async function frame(now) {
   // Quiet moments need fewer pictures.
-  const pace = brain?.going || brain?.move === "tug" || brain?.slapping ? 0 : brain?.move === "sleep" ? 70 : 28;
+  const pace = brain?.going || brain?.hold || brain?.slapping ? 0 : brain?.move === "sleep" ? 70 : 28;
   if (now - before >= pace) {
     const dt = Math.min(0.1, (now - before) / 1000),
       dpr = devicePixelRatio,
-      corner = brain && {
-        x: Math.round(brain.x - Math.round(innerWidth * dpr * FEET.x)),
-        y: Math.round(brain.y - Math.round(innerHeight * dpr * FEET.y)),
-      };
+      cornerAt = ({ x, y }) => ({
+        x: Math.round(x - Math.round(innerWidth * dpr * FEET.x)),
+        y: Math.round(y - Math.round(innerHeight * dpr * FEET.y)),
+      }),
+      // While dragging, the place is relative to the pointer, and the window goes along with it by itself.
+      corner = brain && cornerAt(brain.grip || brain),
+      held = !!brain?.grip;
     before = now;
     try {
-      const input = await invoke("tick", { corner });
+      const input = await invoke("tick", { corner, held });
       brain ??= new Brain(input, settings.size * dpr);
       brain.step(dt, input, settings.size * dpr);
       const at = { ...landmarks(brain.pose), hit: brain.hit };
