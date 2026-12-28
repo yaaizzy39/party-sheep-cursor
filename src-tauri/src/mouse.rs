@@ -17,13 +17,14 @@ use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
         Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST},
-        System::LibraryLoader::GetModuleHandleW,
+        System::{LibraryLoader::GetModuleHandleW, SystemInformation::GetTickCount},
         UI::{
             Input::{
-                KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN},
+                KeyboardAndMouse::{GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN},
                 GetRawInputData, RegisterRawInputDevices, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER,
                 RIDEV_INPUTSINK, RID_INPUT, RIM_TYPEKEYBOARD, RIM_TYPEMOUSE,
             },
+            Shell::{SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN},
             WindowsAndMessaging::*,
         },
     },
@@ -66,6 +67,10 @@ pub struct Mouse {
     wheel: f64,
     /// How many keys for text were pressed.
     keys: u32,
+    /// Seconds since the user last did anything, with any device.
+    away: f64,
+    /// A film, a game or a presentation has the whole screen.
+    fullscreen: bool,
     /// The system shows its waiting pointer.
     waiting: bool,
     /// The screen that the pointer is on.
@@ -209,6 +214,32 @@ fn pull() {
     }
 }
 
+/// The system only tells when the last input was, not what.
+fn away() -> f64 {
+    let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    unsafe {
+        if !GetLastInputInfo(&mut last).as_bool() {
+            return 0.0;
+        }
+        GetTickCount().wrapping_sub(last.dwTime) as f64 / 1000.0
+    }
+}
+
+/// Asks the system once a second at most.
+fn fullscreen() -> bool {
+    static KNOWN: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+    let mut known = KNOWN.lock().unwrap();
+    if let Some((at, full)) = *known {
+        if at.elapsed() < Duration::from_secs(1) {
+            return full;
+        }
+    }
+    let state = unsafe { SHQueryUserNotificationState() };
+    let full = state.is_ok_and(|s| [QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE].contains(&s));
+    *known = Some((Instant::now(), full));
+    full
+}
+
 /// What the mouse is doing now and has done since the last call.
 pub fn look() -> Mouse {
     let mut at = POINT::default();
@@ -230,6 +261,8 @@ pub fn look() -> Mouse {
         down: DOWN.load(Relaxed),
         wheel: WHEEL.swap(0, Relaxed) as f64 / WHEEL_DELTA as f64,
         keys: KEYS.swap(0, Relaxed),
+        away: away(),
+        fullscreen: fullscreen(),
         waiting,
         area: Area { left: area.left, top: area.top, right: area.right, bottom: area.bottom },
     }

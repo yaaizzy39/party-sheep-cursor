@@ -12,6 +12,7 @@ const BESIDE = 58, // from the pointer to the sheep's feet, sideways
   RUN_FROM = 190, // units per second
   SIT_AFTER = 7, // seconds without any input
   SLEEP_AFTER = 45,
+  STROLL_AFTER = 30,
   UNCOVER_AFTER = 0.4, // seconds the pointer rests on the sheep until that steps off its tip
   FADE = 0.16,
   // To slap the tip of the pointer the feet have to be this far beside and below it.
@@ -30,6 +31,9 @@ const BESIDE = 58, // from the pointer to the sheep's feet, sideways
   HAND = 4, // from the sole of a hand to its middle
   // How much of its attention the pointer gets during a move.
   GAZE = { idle: 1, sit: 1, loading: 0.5, walk: 1, run: 1, slapLeft: 1, slapRight: 1, tug: 1 };
+
+// What it does on a stroll and how likely each is. Those that ui/actions.js names can be turned off there.
+const PASTIMES = { walk: 6, run: 2.5, sit: 1.5, roll: 1.5, twirl: 1, call: 1, type: 0.7, dizzy: 0.4, sleep: 0.5 };
 
 // 0 for a movement to the side, 1 for one up or down.
 const steep = (x, y) => smooth(Math.abs(y) / (Math.hypot(x, y) || 1), 0.6, 0.9);
@@ -88,6 +92,9 @@ export class Brain {
     this.events = [];
     this.off = []; // names from ui/actions.js that it shall not do
     this.idle = 0; // like `quiet`, but keys count too
+    this.stroll = null; // while strolling: `to`: where it goes, `pace`: how fast, `left`: seconds until the next pastime,
+    // `gaze`: the direction it looks in meanwhile, `did`: the pastime before
+    this.random = Math.random;
     this.presses = [];
     this.typing = false;
     this.taps = 0; // presses that the hands have yet to make
@@ -109,6 +116,7 @@ export class Brain {
   // From outside, such as the tray menu.
   ask(name) {
     this.quiet = this.idle = 0;
+    this.stroll = null;
     this.going = false;
     this.play(name);
   }
@@ -167,6 +175,7 @@ export class Brain {
 
   // input: { x, y, left, right, middle: presses since last time, down: left button held, wheel: notches,
   //          keys: presses of keys for text since last time,
+  //          away: seconds since the user last did anything at all, fullscreen: some program has the whole screen,
   //          waiting: the system shows its waiting pointer, area: the screen the pointer is on }
   step(dt, input, unit) {
     dt = clamp(dt, 0, 0.1);
@@ -182,6 +191,7 @@ export class Brain {
     this.quiet = stirred || input.down ? 0 : this.quiet + dt;
     this.idle = this.quiet && !input.keys ? this.idle + dt : 0;
     this.keys(input.keys || 0);
+    this.leave(input);
 
     const dx = (input.x - this.x) / unit,
       dy = (input.y - this.y) / unit,
@@ -192,13 +202,16 @@ export class Brain {
     if (!this.slapping || this.t > 0.6) {
       const { enter, leave, wide } = UNDER;
       // A pointer that it does not follow may be far above; it need not turn its back for that.
-      this.under = (this.may("follow") || -dy < 170) && -dy > (this.under ? leave : enter) && Math.abs(dx) < wide * -dy + (this.under ? 15 : 0);
+      this.under = !this.stroll && (this.may("follow") || -dy < 170) && -dy > (this.under ? leave : enter) && Math.abs(dx) < wide * -dy + (this.under ? 15 : 0);
     }
     this.feelings(input, over, unit, moved);
     this.hands(input, unit);
     this.wheel(wheel, dt);
-    this.walk(input, over, dt, unit);
-    this.rest(input);
+    if (this.stroll) this.wander(input, dt, unit);
+    else {
+      this.walk(input, over, dt, unit);
+      this.rest(input);
+    }
     this.advance(dt);
     this.glance(input, dt, unit);
     return this;
@@ -360,40 +373,121 @@ export class Brain {
     if (this.going && free) {
       const far = Math.hypot(ex, ey),
         wish = clamp(far * 3.4, 50 * unit, 1500 * unit);
-      this.speed = mix(this.speed, wish, 1 - Math.exp(-dt * 14));
-      const go = Math.min(far, this.speed * dt),
-        pace = this.speed / unit;
-      if (far > 0) {
-        this.x += (ex / far) * go;
-        this.y += (ey / far) * go;
-      }
-      if (far <= 3 * unit) {
+      if (this.stride(ex, ey, wish, this.toward(input, unit).yaw, dt, unit)) {
         this.going = false;
-        this.speed = 0;
         this.play("idle");
-      } else {
-        const gait = pace > (this.move === "run" ? 0.75 : 1) * RUN_FROM ? "run" : "walk";
-        // The feet carry on where they are when it changes its pace.
-        const { t } = this;
-        if (gait !== this.move) {
-          this.play(gait);
-          this.t = t % 1;
-        }
-        // On a long way it faces where it goes, even with its back to the viewer. Near the pointer it turns to that.
-        const near = this.toward(input, unit).yaw,
-          k = smooth(far / unit, 25, 90);
-        this.heading = Math.atan2(mix(Math.sin(near), ex / far, k), mix(Math.cos(near), ey / far, k));
-        // Close by it may have to step backwards.
-        const back = Math.cos(turnBy(this.yaw, Math.atan2(ex, ey))) < -0.3;
-        // Beyond this the legs could not be made out any more.
-        this.t += (back ? -1 : 1) * Math.min(go / unit / MOVES[gait].stride, (gait === "run" ? 3.4 : 2.6) * dt);
-        this.yaw += turnBy(this.yaw, this.heading) * (1 - Math.exp(-dt * 11));
       }
       return;
     }
     this.speed = 0;
     const rest = GAZE[this.move] ? (this.under ? 1 : 0.45) * this.toward(input, unit).yaw : -0.24 * this.side;
     this.yaw += turnBy(this.yaw, this.busy || this.rolling ? 0 : rest) * (1 - Math.exp(-dt * 8));
+  }
+
+  // One picture's worth of the way to a place that is ex, ey from here. Close to it, it turns to `near`.
+  // Tells whether it has arrived.
+  stride(ex, ey, wish, near, dt, unit) {
+    const far = Math.hypot(ex, ey);
+    this.speed = mix(this.speed, wish, 1 - Math.exp(-dt * 14));
+    const go = Math.min(far, this.speed * dt),
+      pace = this.speed / unit;
+    if (far > 0) {
+      this.x += (ex / far) * go;
+      this.y += (ey / far) * go;
+    }
+    if (far <= 3 * unit) {
+      this.speed = 0;
+      return true;
+    }
+    const gait = pace > (this.move === "run" ? 0.75 : 1) * RUN_FROM ? "run" : "walk";
+    // The feet carry on where they are when it changes its pace.
+    const { t } = this;
+    if (gait !== this.move) {
+      this.play(gait);
+      this.t = t % 1;
+    }
+    // On a long way it faces where it goes, even with its back to the viewer.
+    const k = smooth(far / unit, 25, 90);
+    this.heading = Math.atan2(mix(Math.sin(near), ex / far, k), mix(Math.cos(near), ey / far, k));
+    // Close by it may have to step backwards.
+    const back = Math.cos(turnBy(this.yaw, Math.atan2(ex, ey))) < -0.3;
+    // Beyond this the legs could not be made out any more.
+    this.t += (back ? -1 : 1) * Math.min(go / unit / MOVES[gait].stride, (gait === "run" ? 3.4 : 2.6) * dt);
+    this.yaw += turnBy(this.yaw, this.heading) * (1 - Math.exp(-dt * 11));
+    return false;
+  }
+
+  // Sets out for a stroll when the user has not done anything for a while, and ends it as soon as they do.
+  leave(input) {
+    const still = Math.min(this.idle, input.away ?? Infinity),
+      wanted = this.may("stroll") && still > STROLL_AFTER && !input.fullscreen && !(input.waiting && this.may("loading"));
+    if (wanted && !this.stroll && !this.going && !this.busy && !this.rolling) this.stroll = { to: null, pace: 0, left: 0, gaze: 0, did: null };
+    if (wanted || !this.stroll) return;
+    this.stroll = null;
+    this.going = false;
+    // A roll comes to its end, and from sleep it wakes up in its own way.
+    if (!["roll", "sleep", "lieDown", "wake"].includes(this.move)) this.play("idle");
+  }
+  wander(input, dt, unit) {
+    const { stroll } = this,
+      turn = (yaw) => (this.yaw += turnBy(this.yaw, yaw) * (1 - Math.exp(-dt * 5)));
+    if (this.busy || this.rolling) return turn(0);
+    if (stroll.to) {
+      const ex = stroll.to.x - this.x,
+        ey = stroll.to.y - this.y,
+        wish = clamp(Math.hypot(ex, ey) * 3.4, 50 * unit, stroll.pace * unit);
+      this.going = !this.stride(ex, ey, wish, stroll.gaze, dt, unit);
+      if (this.going) return;
+      stroll.to = null;
+      this.play("idle");
+    }
+    if (this.move === "type") this.taps = 1;
+    stroll.left -= dt;
+    if (stroll.left > 0) return turn(0.5 * stroll.gaze);
+    // Between two pastimes it stands and looks about.
+    if (this.move !== "idle") {
+      this.play(this.move === "sleep" ? "wake" : "idle");
+      stroll.left = 1;
+    } else this.amuse(input, unit);
+  }
+  // Picks the next pastime.
+  amuse(input, unit) {
+    const { stroll } = this,
+      between = (from, to) => mix(from, to, this.random()),
+      // It sets out on foot, and does nothing but walking and running twice in a row.
+      able = Object.entries(PASTIMES).filter(([name]) => ["walk", "run"].includes(name) || (stroll.did && name !== stroll.did && this.may(name)));
+    let at = this.random() * able.reduce((sum, [, weight]) => sum + weight, 0);
+    const [name] = able.find(([, weight]) => (at -= weight) < 0) || able[0];
+    stroll.did = name;
+    stroll.gaze = between(-1.1, 1.1);
+    stroll.left = between(0.8, 3); // counts once it has arrived or finished
+    if (name === "walk" || name === "run") {
+      stroll.pace = name === "run" ? between(260, 420) : between(70, 120);
+      stroll.to = this.somewhere(input, unit, ...(name === "run" ? [450, 1600] : [120, 600]));
+      this.going = true;
+    } else if (name === "roll") {
+      Object.assign(this.roll, { at: 0, to: this.random() < 0.5 ? 1 : 2, still: 0 });
+      this.play("roll");
+    } else {
+      if (name === "sit") stroll.left = between(5, 10);
+      if (name === "type") stroll.left = between(3, 6);
+      if (name === "sleep") stroll.left = between(20, 40);
+      this.play(name === "sleep" ? "lieDown" : name);
+    }
+  }
+  // A place on the screen that is so far away, and where it does not hide the pointer.
+  somewhere(input, unit, least, most) {
+    const room = this.room(input.area, unit);
+    let to;
+    for (let i = 0; i < 30; i++) {
+      to = {
+        x: mix(room.left, Math.max(room.left, room.right), this.random()),
+        y: mix(room.top, Math.max(room.top, room.bottom), this.random()),
+      };
+      const far = Math.hypot(to.x - this.x, to.y - this.y) / unit;
+      if (far > least && far < most && Math.hypot(to.x - input.x, to.y - 45 * unit - input.y) > NEAR * unit) break;
+    }
+    return to;
   }
 
   // The steps while dragging. It keeps facing the pointer and so walks backwards when towed the other way.
@@ -503,7 +597,7 @@ export class Brain {
   }
   // The head turns to the tip, and the eyes go the rest of the way.
   glance(input, dt, unit) {
-    const tip = this.toward(input, unit),
+    const tip = this.stroll ? { yaw: this.stroll.gaze, pitch: 0 } : this.toward(input, unit),
       yaw = turnBy(this.yaw, this.going ? this.heading : tip.yaw),
       { pitch } = tip,
       head = { yaw: clamp(0.75 * yaw, -0.8, 0.8), pitch: clamp(0.6 * pitch, this.under ? -0.6 : -0.35, 0.3) },

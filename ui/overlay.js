@@ -63,7 +63,8 @@ async function frame(now) {
       const at = { ...landmarks(brain.pose), hit: brain.hit };
       for (const name of brain.events) {
         effects.event(name, at);
-        sound.play(name);
+        // On a stroll it plays by itself, perhaps during a call or a film, so it keeps quiet.
+        if (!brain.stroll) sound.play(name);
       }
       effects.step(dt, brain.move, at);
       if (now - drawn > 24) {

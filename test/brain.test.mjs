@@ -178,7 +178,9 @@ test("is happy when stroked and dizzy when the pointer is shaken", () => {
   assert.equal(events.filter((e) => e === "dizzy").length, 1);
 });
 test("sits, falls asleep and wakes up", () => {
-  const b = settled(), { seen, events } = run(b, 60);
+  const b = settled();
+  b.off = ["stroll"];
+  const { seen, events } = run(b, 60);
   assert.ok(seen.has("sit") && seen.has("lieDown"));
   assert.equal(b.move, "sleep");
   assert.deepEqual(events, []);
@@ -302,6 +304,7 @@ test("types along, a tap for each press, and stops after a pause", () => {
 });
 test("stays awake while typing, wakes up from it, and still follows and steps aside", () => {
   const b = settled();
+  b.off = ["stroll"];
   assert.ok(!run(b, 60, every(12)).seen.has("lieDown"));
   run(b, 60);
   assert.equal(b.move, "sleep");
@@ -328,12 +331,14 @@ test("does not do what is turned off", () => {
     type: ["type", 2, every(10)],
     sit: ["sit", 10, () => ({})],
     sleep: ["lieDown", 60, () => ({})],
+    stroll: ["walk", 40, () => ({})],
   };
   assert.deepEqual(Object.keys(tries).sort(), Object.values(ACTIONS).flatMap(Object.keys).sort());
   for (const [name, [move, seconds, change]] of Object.entries(tries))
     for (const off of [false, true]) {
       const b = settled(), start = { x: b.x, y: b.y };
-      if (off) b.off = [name];
+      b.off = name === "sleep" ? ["stroll"] : [];
+      if (off) b.off.push(name);
       assert.equal(run(b, seconds, (t, i) => change(t, i, start)).seen.has(move), !off, `${name} ${off}`);
     }
 });
@@ -349,4 +354,60 @@ test("without following it stays where it is, and can be led from near by", () =
   run(b, 2, () => ({ x: 1100 }));
   assert.equal(b.move, "idle");
   assert.ok(Math.abs(b.x - 1100) < 70);
+});
+// The same chances every time.
+const dice = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const strolling = (seed, off = []) => {
+  const b = settled();
+  b.random = dice(seed);
+  b.off = off;
+  run(b, 29);
+  assert.ok(b.stroll);
+  return b;
+};
+test("strolls about when nobody does anything, and stays on the screen", () => {
+  const b = strolling(7), room = b.room(area, 1), at = [];
+  const { seen } = run(b, 900, () => {
+    assert.ok(b.x >= room.left - 1 && b.x <= room.right + 1 && b.y >= room.top - 1 && b.y <= room.bottom + 1);
+    at.push(b.x);
+    return {};
+  });
+  for (const move of ["walk", "run", "idle", "sit", "roll", "twirl", "call", "type", "dizzy", "lieDown", "sleep", "wake"]) assert.ok(seen.has(move), move);
+  assert.ok(Math.max(...at) - Math.min(...at) > 1000);
+});
+test("on a stroll it leaves out what is turned off, and comes to rest beside the pointer, not on it", () => {
+  const b = strolling(3, ["sit", "sleep", "roll", "twirl", "call", "type", "dizzy"]);
+  const { seen } = run(b, 300, () => {
+    if (b.move === "idle" && b.stroll.did) assert.ok(Math.hypot(b.x - 900, b.y - 45 - 500) > 120);
+    return {};
+  });
+  assert.deepEqual([...seen].sort(), ["idle", "run", "walk"]);
+});
+test("comes back from a stroll at once, whatever it is doing", () => {
+  const met = new Set();
+  for (let seed = 1; seed < 60; seed++) {
+    const b = strolling(seed);
+    run(b, seed * 1.7);
+    met.add(b.move);
+    run(b, 1 / 60, () => ({ x: 910 }));
+    assert.equal(b.stroll, null);
+    run(b, 9, () => ({ x: 910, away: 0 }));
+    assert.ok(["idle", "sit"].includes(b.move), b.move);
+    // Beside the pointer, or right below it.
+    assert.ok(Math.hypot(b.x - 910, b.y - 500) < 150, `${b.x},${b.y}`);
+  }
+  assert.ok(met.size > 5);
+});
+test("does not stroll while other keys are used or in a full screen, and without following it stays where it got to", () => {
+  for (const more of [{ away: 2 }, { fullscreen: true }]) {
+    const b = settled();
+    assert.ok(!run(b, 44, () => more).seen.has("walk"));
+    assert.equal(b.stroll, null);
+  }
+  const b = strolling(5, ["follow"]);
+  run(b, 20);
+  run(b, 1 / 60, () => ({ x: 910 }));
+  const { x, y } = b;
+  run(b, 5, () => ({ x: 910 }));
+  assert.deepEqual([b.x, b.y], [x, y]);
 });
