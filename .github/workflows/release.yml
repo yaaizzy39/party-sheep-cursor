@@ -1,0 +1,62 @@
+# Builds the installer and puts it on the Releases page, once for each version in tauri.conf.json.
+name: release
+
+on:
+  push:
+    branches: [main]
+    paths: [src-tauri/tauri.conf.json, .github/workflows/release.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: release
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: See whether this version is out already
+        id: version
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ -n "$(git ls-remote --tags origin "refs/tags/v$version")" ]; then
+            echo "v$version is out already."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.version.outputs.new
+        run: npm ci
+
+      - if: steps.version.outputs.new
+        run: npm test
+
+      - if: steps.version.outputs.new
+        run: npm run build -- -- --locked
+
+      - name: Release
+        if: steps.version.outputs.new
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          setup="PartySheepCursor-$VERSION-setup.exe"
+          mv "src-tauri/target/release/bundle/nsis/Party Sheep Cursor_${VERSION}_x64-setup.exe" "$setup"
+          {
+            echo "下の Assets にある \`$setup\` をダウンロードして実行してください。Windows 10 / 11 (64 ビット) 用です。"
+            echo
+            echo "導入のしかたと注意は [README](https://github.com/$GITHUB_REPOSITORY#インストール) をご覧ください。"
+            echo
+            echo "SHA-256: \`$(sha256sum "$setup" | cut -d' ' -f1)\`"
+          } > notes.md
+          gh release create "v$VERSION" "$setup" --target "$GITHUB_SHA" --title "Party Sheep Cursor $VERSION" --notes-file notes.md

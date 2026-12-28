@@ -5,6 +5,20 @@
 > [!IMPORTANT]
 > これは NFT プロジェクト「PartySheepClub / PartySheepClubLAND」のファンが個人で作っている**非公式**のアプリです。プロジェクトの運営が提供、保証、サポートするものではありません。シープのデザインの権利は、作者の yaaizzy39 にはありません。くわしくは「[シープのデザインについて](#シープのデザインについて)」と「[免責事項](#免責事項)」をご覧ください。
 
+## インストール
+
+Windows 10 / 11 (64 ビット) で動きます。管理者権限は要りません。
+
+1. [Releases](https://github.com/yaaizzy39/party-sheep-cursor/releases/latest) を開き、「Assets」から `PartySheepCursor-(バージョン)-setup.exe` をダウンロードします。緑色の「Code」ボタンの ZIP はソースコードなので、そのままでは動きません。
+2. ダウンロードしたファイルを実行し、画面の案内に沿って進めます。Microsoft Edge WebView2 が入っていない PC では、自動でダウンロードして入れるため、インターネット接続が必要です。
+3. スタートメニューの「Party Sheep Cursor」から起動すると、シープくんが出てきます。設定や終了は、タスクトレイのアイコンから選べます。
+
+このアプリにはコード署名がないため、実行するときに「Windows によって PC が保護されました」と表示されることがあります。上のページからダウンロードしたファイルであることを確かめたうえで、「詳細情報」→「実行」を選ぶと進めます。
+
+**更新**: 自動では更新されません。新しい版のインストーラーを同じ手順で実行してください。
+
+**アンインストール**: Windows の「設定」→「アプリ」→「インストールされているアプリ」から「Party Sheep Cursor」を削除します。
+
 ## 遊び方
 
 | すること | シープくんの反応 |
@@ -81,6 +95,8 @@ npm test         # 行動のテスト
 npm run look     # 動きの一覧をブラウザーで見る (http://127.0.0.1:5178/test/moves.html)
 ```
 
+新しい版を出すには、`src-tauri/tauri.conf.json` の `version` を上げて `main` にプッシュします。GitHub Actions がインストーラーを作り、Releases に載せます。同じ版は二度作りません。
+
 必要なもの: Node.js、Rust (`src-tauri/rust-toolchain.toml` の版)、Visual Studio の C++ ビルドツール。
 
 | 場所 | 内容 |
@@ -98,5 +114,6 @@ npm run look     # 動きの一覧をブラウザーで見る (http://127.0.0.1:
 | `src-tauri/src/mouse.rs` | マウスの監視と、文字キーの回数 |
 | `src-tauri/src/settings.rs` | 設定の保存 |
 | `src-tauri/src/main.rs` | 窓、トレイメニュー、UI から呼ぶコマンド |
+| `.github/workflows/release.yml` | インストーラーを作って Releases に載せる |
 
 動きを足すには、`ui/moves.js` に関数を書いて `MOVES` に登録し、`ui/brain.js` で `play("名前")` を呼びます。
