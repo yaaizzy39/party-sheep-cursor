@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Party Sheep Cursor",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "com.yaaizzy39.partysheepcursor",
   "build": { "frontendDist": "../ui" },
   "app": {
@@ -15,6 +15,7 @@
     "active": true,
     "targets": ["nsis"],
     "icon": ["icons/icon.ico", "icons/icon.png"],
+    "resources": { "licenses/THIRD-PARTY-LICENSES.txt": "THIRD-PARTY-LICENSES.txt" },
     "windows": { "nsis": { "languages": ["Japanese"] } }
   }
 }

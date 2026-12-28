@@ -83,7 +83,7 @@ NFT やウォレットとの連携機能はありません。ウォレットの�
 
 このリポジトリには、まだライセンスを設定していません。ソースコードの複製、改変、再配布を希望する場合は、作者にお問い合わせください。今後ソースコードにライセンスを設定する場合も、シープのデザインとアイコンは対象に含めません。
 
-使用しているライブラリーには、それぞれのライセンスが適用されます。
+使用しているライブラリーには、それぞれのライセンスが適用されます。一覧と全文は [THIRD-PARTY-LICENSES.txt](src-tauri/licenses/THIRD-PARTY-LICENSES.txt) にあり、アプリのインストール先のフォルダーにも入ります。
 
 ## 開発
 
@@ -92,10 +92,11 @@ npm install
 npm run dev      # 開発用に起動
 npm run build    # インストーラー作成 (src-tauri/target/release/bundle/nsis/)
 npm test         # 行動のテスト
+npm run licenses # ライブラリーのライセンス一覧を作り直す
 npm run look     # 動きの一覧をブラウザーで見る (http://127.0.0.1:5178/test/moves.html)
 ```
 
-新しい版を出すには、`src-tauri/tauri.conf.json` の `version` を上げて `main` にプッシュします。GitHub Actions がインストーラーを作り、Releases に載せます。同じ版は二度作りません。
+新しい版を出すには、`src-tauri/tauri.conf.json` の `version` を上げて `main` にプッシュします。GitHub Actions がインストーラーを作り、Releases に載せます。同じ版は二度作りません。ライブラリーや Rust の版を変えたときは、先に `npm run licenses` で一覧を作り直します (古いままだとリリースは止まります)。
 
 必要なもの: Node.js、Rust (`src-tauri/rust-toolchain.toml` の版)、Visual Studio の C++ ビルドツール。
 
@@ -114,6 +115,7 @@ npm run look     # 動きの一覧をブラウザーで見る (http://127.0.0.1:
 | `src-tauri/src/mouse.rs` | マウスの監視と、文字キーの回数 |
 | `src-tauri/src/settings.rs` | 設定の保存 |
 | `src-tauri/src/main.rs` | 窓、トレイメニュー、UI から呼ぶコマンド |
+| `src-tauri/licenses/` | ライブラリーのライセンス一覧と、それを作るスクリプト |
 | `.github/workflows/release.yml` | インストーラーを作って Releases に載せる |
 
 動きを足すには、`ui/moves.js` に関数を書いて `MOVES` に登録し、`ui/brain.js` で `play("名前")` を呼びます。

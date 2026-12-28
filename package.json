@@ -1,12 +1,13 @@
 {
   "name": "party-sheep-cursor",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build",
     "test": "node --test test/brain.test.mjs",
+    "licenses": "node src-tauri/licenses/collect.mjs",
     "look": "node test/serve.mjs"
   },
   "devDependencies": { "@tauri-apps/cli": "^2" }
