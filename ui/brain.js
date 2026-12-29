@@ -37,6 +37,25 @@ const PASTIMES = { walk: 6, run: 2.5, sit: 1.5, roll: 1.5, twirl: 1, call: 1, ty
 
 // 0 for a movement to the side, 1 for one up or down.
 const steep = (x, y) => smooth(Math.abs(y) / (Math.hypot(x, y) || 1), 0.6, 0.9);
+// Whether the way from a to b touches the body of a sheep whose feet are at 0, 0. A quick pointer may
+// be on one side of it in one picture and on the other side in the next.
+function crosses(a, b) {
+  let from = 0,
+    to = 1;
+  for (const [p, q, low, high] of [
+    [a.x, b.x, -BODY.wide, BODY.wide],
+    [a.y, b.y, -BODY.tall, 4],
+  ]) {
+    if (p === q) {
+      if (p <= low || p >= high) return false;
+      continue;
+    }
+    const [s, t] = [(low - p) / (q - p), (high - p) / (q - p)];
+    from = Math.max(from, Math.min(s, t));
+    to = Math.min(to, Math.max(s, t));
+  }
+  return from < to;
+}
 const turnBy = (from, to) => to - from - TAU * Math.round((to - from) / TAU);
 
 // Counts how often a movement turns back within a while.
@@ -91,6 +110,7 @@ export class Brain {
     this.stroke = new Turns(9, 1.6);
     this.events = [];
     this.off = []; // names from ui/actions.js that it shall not do
+    this.lost = false; // shaken dizzy it lost the pointer, and stays where it is until that passes over it
     this.idle = 0; // like `quiet`, but keys count too
     this.stroll = null; // while strolling: `to`: where it goes, `pace`: how fast, `left`: seconds until the next pastime,
     // `gaze`: the direction it looks in meanwhile, `did`: the pastime before
@@ -101,6 +121,9 @@ export class Brain {
   }
   may(name) {
     return !this.off.includes(name);
+  }
+  get follows() {
+    return this.may("follow") && !this.lost;
   }
 
   // Starts a move. The pose of the moment melts into it.
@@ -197,12 +220,15 @@ export class Brain {
       dy = (input.y - this.y) / unit,
       over = Math.abs(dx) < BODY.wide && dy < 4 && dy > -BODY.tall;
 
+    // The shaking itself does not count, only what comes after the dizziness.
+    if (this.lost && moved && this.move !== "dizzy" && crosses({ x: dx - this.went.x, y: dy - this.went.y }, { x: dx, y: dy })) this.lost = false;
+
     if (["sleep", "lieDown"].includes(this.move) && (stirred || input.keys || !this.may("sleep"))) this.play(this.move === "sleep" ? "wake" : "idle");
     // A slap ends the way it began.
     if (!this.slapping || this.t > 0.6) {
       const { enter, leave, wide } = UNDER;
       // A pointer that it does not follow may be far above; it need not turn its back for that.
-      this.under = !this.stroll && (this.may("follow") || -dy < 170) && -dy > (this.under ? leave : enter) && Math.abs(dx) < wide * -dy + (this.under ? 15 : 0);
+      this.under = !this.stroll && (this.follows || -dy < 170) && -dy > (this.under ? leave : enter) && Math.abs(dx) < wide * -dy + (this.under ? 15 : 0);
     }
     this.feelings(input, over, unit, moved);
     this.hands(input, unit);
@@ -245,6 +271,7 @@ export class Brain {
     if (moved && this.may("dizzy") && shakes >= 5 && this.move !== "dizzy" && this.move !== "wake") {
       this.shake.clear();
       this.ask("dizzy");
+      this.lost = true;
     }
   }
 
@@ -261,13 +288,14 @@ export class Brain {
     } else {
       this.hold ??= { x: input.x, y: input.y };
       const far = Math.hypot(input.x - this.hold.x, input.y - this.hold.y) / unit;
-      const reach = this.may("follow") || Math.hypot(this.hold.x - this.x, this.hold.y - this.y + 40 * unit) < NEAR * unit;
+      const reach = this.follows || Math.hypot(this.hold.x - this.x, this.hold.y - this.y + 40 * unit) < NEAR * unit;
       // Whatever it is doing, a drag comes first.
       if (this.may("tug") && reach && this.move !== "tug" && (this.grip || far > DRAG)) {
         this.going = false;
         this.grip ??= { x: this.x - input.x, y: this.y - input.y };
         this.haul ??= { x: 0, y: 0, t: 0, way: 1, much: 0, upright: steep(input.x - this.hold.x, input.y - this.hold.y) };
         this.slaps = [];
+        this.lost = false;
         this.play("tug");
       }
     }
@@ -279,8 +307,8 @@ export class Brain {
       [input.left, "slapLeft"],
       [input.right, "slapRight"],
     ])
-      // On the way it only remembers one.
-      if (n && this.may(name) && this.slaps.length < (this.going ? 1 : 2)) this.slaps.push(name);
+      // On the way it only remembers one. A slap may take a jump, so there is none while it shall stay.
+      if (n && this.may(name) && !this.lost && this.slaps.length < (this.going ? 1 : 2)) this.slaps.push(name);
     if (this.busy && !this.slapping) this.slaps = [];
     if (!this.slaps.length || (this.busy && !(this.slapping && this.t > 0.6))) return;
     const { side } = this,
@@ -291,7 +319,7 @@ export class Brain {
     } else {
       this.side = side;
       // It will not get any nearer.
-      if (!this.may("follow")) this.slaps = [];
+      if (!this.follows) this.slaps = [];
     }
   }
 
@@ -343,11 +371,11 @@ export class Brain {
     // But it would hide what a pointer resting on it points at, so then it steps off, to the nearer side.
     if (!this.going || !this.quiet) this.aside = false;
     const hidden = over || (Math.abs(input.x - this.x) < EARS * unit && input.y < this.y && input.y > this.y - BODY.tall * unit);
-    if (this.going && !this.aside && !this.may("follow")) {
+    if (this.going && !this.aside && !this.follows) {
       this.going = false;
       this.play("idle");
     }
-    if (hidden && this.may("aside") && free && !this.going && this.quiet > UNCOVER_AFTER) {
+    if (hidden && this.may("aside") && !this.lost && free && !this.going && this.quiet > UNCOVER_AFTER) {
       this.going = this.aside = true;
       this.side = this.x < input.x ? -1 : 1;
     }
@@ -369,7 +397,7 @@ export class Brain {
       ey = home.y - this.y;
     // A slap at the edge can take it there.
     const outside = this.x < room.left - 1 || this.x > room.right + 1 || this.y < room.top - 1 || this.y > room.bottom + 1;
-    if (!this.going && free && this.may("follow") && (outside || (!over && (Math.abs(ex) > LEEWAY * unit || Math.abs(ey) > LEEWAY * unit)))) this.going = true;
+    if (!this.going && free && this.follows && (outside || (!over && (Math.abs(ex) > LEEWAY * unit || Math.abs(ey) > LEEWAY * unit)))) this.going = true;
     if (this.going && free) {
       const far = Math.hypot(ex, ey),
         wish = clamp(far * 3.4, 50 * unit, 1500 * unit);
@@ -420,7 +448,7 @@ export class Brain {
   // Sets out for a stroll when the user has not done anything for a while, and ends it as soon as they do.
   leave(input) {
     const still = Math.min(this.idle, input.away ?? Infinity),
-      wanted = this.may("stroll") && still > STROLL_AFTER && !input.fullscreen && !(input.waiting && this.may("loading"));
+      wanted = this.may("stroll") && !this.lost && still > STROLL_AFTER && !input.fullscreen && !(input.waiting && this.may("loading"));
     if (wanted && !this.stroll && !this.going && !this.busy && !this.rolling) this.stroll = { to: null, pace: 0, left: 0, gaze: 0, did: null };
     if (wanted || !this.stroll) return;
     this.stroll = null;

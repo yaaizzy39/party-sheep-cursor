@@ -177,6 +177,57 @@ test("is happy when stroked and dizzy when the pointer is shaken", () => {
   assert.ok(seen.has("dizzy") && !seen.has("twirl"));
   assert.equal(events.filter((e) => e === "dizzy").length, 1);
 });
+test("stops following once shaken dizzy, until the pointer passes over it", () => {
+  const shaken = () => {
+    const b = settled();
+    // The shaking goes right across the sheep.
+    run(b, 1, (t) => ({ x: 900 + 200 * Math.sin(t * 25), y: 520 }));
+    assert.equal(b.move, "dizzy");
+    const { x, y } = b;
+    run(b, 6, () => ({ x: 300, y: 300 }));
+    assert.equal(b.move, "idle");
+    run(b, 2, (t) => ({ x: 300 + 100 * t, y: 300, left: t === 1 ? 1 : 0 }));
+    assert.deepEqual([b.x, b.y], [x, y]);
+    return b;
+  };
+  const near = (b, x) => assert.ok(Math.abs(b.x - x) < 70, String(b.x));
+  // Slowly, and so fast that no picture shows the pointer on the sheep.
+  for (const seconds of [1, 1 / 60]) {
+    const b = shaken(), y = b.y - 40;
+    run(b, 1 / 60, () => ({ x: 500, y }));
+    run(b, seconds + 3, (t) => ({ x: 500 + 1000 * Math.min(1, (t + 1 / 60) / seconds), y }));
+    near(b, 1500);
+  }
+  // Passing by is not enough.
+  const b = shaken(), { x, y } = b;
+  run(b, 3, (t) => ({ x: 500 + 1000 * Math.min(1, t), y: y - 150 }));
+  assert.deepEqual([b.x, b.y], [x, y]);
+  // Neither clicks near by nor a long rest beside it make it leave its place.
+  const d = shaken(), at = [d.x, d.y];
+  for (const dx of [-100, -38]) {
+    run(d, 2, () => ({ x: at[0] + dx, y: at[1] - 97 }));
+    const { events } = run(d, 2, (t, i) => ({ x: at[0] + dx, y: dx % 100 ? at[1] - 97 : at[1] - 40, left: i === 30 ? 1 : 0, right: i === 60 ? 1 : 0 }));
+    assert.ok(!events.includes("slap"));
+    assert.deepEqual([d.x, d.y], at);
+  }
+  run(d, 1, () => ({ x: at[0] - 38, y: at[1] - 40 }));
+  assert.deepEqual([d.x, d.y], at);
+  const { seen } = run(d, 90, () => ({ x: at[0] - 38, y: at[1] - 40 }));
+  assert.ok(!seen.has("walk") && !seen.has("run") && !d.stroll);
+  assert.equal(d.move, "sleep");
+  assert.deepEqual([d.x, d.y], at);
+  // Once touched it strolls again.
+  run(d, 1, (t) => ({ x: at[0] + 100 * t - 50, y: at[1] - 40 }));
+  assert.ok(run(d, 45, () => ({ x: at[0] + 50, y: at[1] - 40 })).seen.has("walk") && d.stroll);
+  // Taking it along by a drag from near by also does it.
+  const c = shaken();
+  const from = c.x - 60;
+  run(c, 1, () => ({ x: from, y: c.y - 40 }));
+  run(c, 1, (t) => ({ x: from - 200 * t, y: 500, down: true }));
+  assert.equal(c.move, "tug");
+  run(c, 4, () => ({ x: 300 }));
+  near(c, 300);
+});
 test("sits, falls asleep and wakes up", () => {
   const b = settled();
   b.off = ["stroll"];
