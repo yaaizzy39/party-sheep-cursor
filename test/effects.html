@@ -4,7 +4,7 @@
 <title>Effects</title>
 <style>body{margin:0;background:#8fb0c8}canvas{display:block}</style>
 <!-- The moves that have effects, a moment after they began. -->
-<canvas id="sheet" width="1300" height="300"></canvas>
+<canvas id="sheet" width="1300" height="600"></canvas>
 <script type="module">
   import { Effects } from "../ui/effects.js";
   import { MOVES } from "../ui/moves.js";
@@ -20,6 +20,17 @@
     drawSheep(c, poseAt(seconds), { coat: coatOf("classic") });
     e.draw(c, move, landmarks(poseAt(seconds)));
     g.drawImage(cell, i * 216, 0);
+  });
+  // What a timer says: with the usual sheep, a small and a large one, at the right edge of the screen and at its top.
+  const long = "オーブンのピザを取り出して、サラダも忘れずに出すこと！！",
+    wide = { left: -210, top: -256, right: 210 };
+  [[0.9, "時間だよ！", {}], [0.5, long, {}], [1.5, long, {}], [0.5, long, { right: 23 }], [0.9, long, { right: 41, top: -94 }]].forEach(([size, text, edge], i) => {
+    const cell = new OffscreenCanvas(260, 300), c = cell.getContext("2d"), pose = MOVES.tell.pose(0.4), room = { ...wide, ...edge };
+    for (const key in room) room[key] /= size;
+    c.setTransform(size, 0, 0, size, edge.right ? 260 - edge.right : 130, 270);
+    drawSheep(c, pose, { coat: coatOf("classic") });
+    new Effects().draw(c, "tell", landmarks(pose), { title: "15:30", text, px: 1 / size, room });
+    g.drawImage(cell, i * 260, 300);
   });
 </script>
 </html>

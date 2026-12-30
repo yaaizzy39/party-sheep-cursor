@@ -4,6 +4,7 @@ import { Effects } from "./effects.js";
 import { Sound } from "./sound.js";
 import { coatOf } from "./coats.js";
 import { drawSheep, landmarks } from "./sheep.js";
+import { noticeOf } from "./timer.js";
 
 const { invoke } = window.__TAURI__.core,
   { listen } = window.__TAURI__.event,
@@ -12,7 +13,8 @@ const { invoke } = window.__TAURI__.core,
   effects = new Effects(),
   sound = new Sound(),
   // Where in the window the feet are, as shares of its size.
-  FEET = { x: 0.5, y: 0.8 };
+  FEET = { x: 0.5, y: 0.8 },
+  NOTICE_TALL = 76; // pixels over the head that the bubble of a timer takes
 
 let settings = await invoke("get_settings"),
   brain = null,
@@ -26,8 +28,12 @@ await listen("settings", ({ payload }) => apply(payload));
 await listen("do", ({ payload }) => shown && brain?.ask(payload));
 await listen("shown", ({ payload }) => {
   shown = payload;
-  if (!shown) sound.hush();
+  if (shown) return;
+  sound.hush();
+  // Who hides the sheep has seen what it had to tell.
+  brain?.notices.shift();
 });
+await listen("timer", ({ payload }) => brain?.tell(noticeOf(payload)));
 sound.start();
 
 function draw() {
@@ -40,7 +46,20 @@ function draw() {
   g.setTransform(unit, 0, 0, unit, Math.round(w * FEET.x), Math.round(h * FEET.y));
   const pose = brain.picture();
   drawSheep(g, pose, { coat: coatOf(settings.coat, settings), border: settings.border, pixel: 1 / unit });
-  effects.draw(g, brain.move, landmarks(pose));
+  effects.draw(g, brain.move, landmarks(pose), brain.notice && { ...brain.notice.what, px: 1 / settings.size, room: sight(w, h, unit) });
+}
+// What can be seen of the window, from the feet and in the sheep's units.
+function sight(w, h, unit) {
+  const { x, y, last } = brain,
+    { left, top, right, bottom } = last.area,
+    room = { left: -w * FEET.x, top: -h * FEET.y, right: w * (1 - FEET.x) };
+  // The pointer may be on another screen than the sheep.
+  if (x >= left && x <= right && y >= top && y <= bottom) {
+    room.left = Math.max(room.left, left - x);
+    room.top = Math.max(room.top, top - y);
+    room.right = Math.min(room.right, right - x);
+  }
+  return { left: room.left / unit, top: room.top / unit, right: room.right / unit };
 }
 
 // Looks at the pointer, lets the sheep react and puts the window where the sheep is.
@@ -63,7 +82,11 @@ async function frame(now) {
     before = now;
     try {
       const input = await invoke("tick", { corner, held });
-      brain ??= new Brain(input, settings.size * dpr);
+      if (!brain) {
+        brain = new Brain(input, settings.size * dpr);
+        invoke("watch_timers").catch(console.error);
+      }
+      brain.above = NOTICE_TALL / settings.size;
       brain.off = settings.off;
       brain.step(dt, input, settings.size * dpr);
       const at = { ...landmarks(brain.pose), hit: brain.hit };

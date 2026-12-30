@@ -499,3 +499,52 @@ test("does not stroll while other keys are used or in a full screen, and without
   run(b, 5, () => ({ x: 910 }));
   assert.deepEqual([b.x, b.y], [x, y]);
 });
+const rings = (events) => events.filter((e) => e === "timer").length;
+test("tells what a timer has to say until the pointer passes over it", () => {
+  const b = settled();
+  b.tell("tea");
+  const { seen, events } = run(b, 2);
+  assert.ok(seen.has("tell"));
+  assert.equal(rings(events), 1);
+  // Not at once: it may have been on its way there.
+  run(b, 0.2, (t) => ({ x: 900 + 600 * t, y: 510 }));
+  assert.equal(b.notice.what, "tea");
+  run(b, 3);
+  const { x, y } = b;
+  run(b, 0.5, (t) => ({ x: x - 80 + 320 * t, y: y - 40 }));
+  assert.equal(b.notice, undefined);
+});
+test("waits with it for a user who is away, awake and in its place, and rings three times", () => {
+  const b = strolling(4);
+  run(b, 10);
+  b.tell("tea");
+  const { seen, events } = run(b, 120, () => ({ away: 500 }));
+  assert.equal(b.notice.what, "tea");
+  assert.equal(rings(events), 3);
+  assert.equal(b.stroll, null);
+  assert.ok(!seen.has("sleep"));
+  run(b, 31, () => ({ away: 0 }));
+  assert.equal(b.notice, undefined);
+});
+test("tells one thing after the other, and keeps hold of what is dragged", () => {
+  const b = settled();
+  const drag = (t) => ({ x: 900 + 60 * Math.min(1, 4 * t), down: true, away: 0 });
+  run(b, 1, drag);
+  assert.equal(b.move, "tug");
+  b.tell("one");
+  b.tell("two");
+  const { seen } = run(b, 5, () => drag(1));
+  assert.deepEqual([...seen], ["tug"]);
+  assert.equal(b.notice.what, "one");
+  run(b, 27, () => ({ x: 960, away: 0 }));
+  assert.equal(b.notice.what, "two");
+});
+test("comes down from the top of the screen for its bubble to fit", () => {
+  const b = settled();
+  b.above = 80;
+  run(b, 4, () => ({ y: 0 }));
+  const { y } = b;
+  b.tell("tea");
+  run(b, 5, () => ({ y: 0, away: 100 }));
+  assert.ok(b.y >= 183 && b.y > y, `${b.y}`);
+});

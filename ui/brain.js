@@ -30,6 +30,9 @@ const BESIDE = 58, // from the pointer to the sheep's feet, sideways
   TOW_UPRIGHT = { beside: 29, below: 27 },
   // While text is selected: how far it keeps from the lines, and a little more for where it goes.
   CLEAR = { gap: 30, spare: 12 },
+  // What it has to tell stays for `least` seconds and until the pointer passes over the sheep, or until the user
+  // has been there for `seen` seconds. It rings so many times, so many seconds apart.
+  NOTICE = { least: 3, seen: 30, present: 5, rings: 3, every: 10 },
   HAND = 4, // from the sole of a hand to its middle
   // How much of its attention the pointer gets during a move.
   GAZE = { idle: 1, sit: 1, loading: 0.5, walk: 1, run: 1, slapLeft: 1, slapRight: 1, tug: 1 };
@@ -88,6 +91,8 @@ class Turns {
 export class Brain {
   // It starts beside the pointer. x and y are where its feet are, on the screen.
   constructor(input, unit) {
+    this.notices = []; // what it has to tell the user, the first of them now
+    this.above = 0; // how much room the bubble for that takes over its head
     this.side = 1;
     const { x, y } = this.home(input, input.area, unit);
     Object.assign(this, { x, y, yaw: 0, heading: 0, speed: 0, going: false, aside: false });
@@ -146,6 +151,13 @@ export class Brain {
     this.going = false;
     this.play(name);
   }
+  // Something to tell the user. `what` is for whoever draws it.
+  tell(what) {
+    this.notices.push({ what, age: 0, seen: 0, rings: 0 });
+  }
+  get notice() {
+    return this.notices[0];
+  }
   get slapping() {
     return this.move.startsWith("slap");
   }
@@ -156,7 +168,8 @@ export class Brain {
 
   // Where its feet may be, so that all of it is on the screen.
   room(area, unit) {
-    return { left: area.left + 46 * unit, right: area.right - 46 * unit, top: area.top + 104 * unit, bottom: area.bottom - 8 * unit };
+    const above = 104 + (this.notice ? this.above : 0);
+    return { left: area.left + 46 * unit, right: area.right - 46 * unit, top: area.top + above * unit, bottom: area.bottom - 8 * unit };
   }
   home(p, area, unit, beside = BESIDE) {
     const room = this.room(area, unit);
@@ -216,16 +229,18 @@ export class Brain {
     this.last = input;
     this.went = { x: (input.x - last.x) / unit, y: (input.y - last.y) / unit };
     this.quiet = stirred || input.down ? 0 : this.quiet + dt;
-    this.idle = this.quiet && !input.keys ? this.idle + dt : 0;
+    this.idle = this.quiet && !input.keys && !this.notice ? this.idle + dt : 0;
     this.keys(input.keys || 0);
     this.leave(input);
 
     const dx = (input.x - this.x) / unit,
       dy = (input.y - this.y) / unit,
-      over = Math.abs(dx) < BODY.wide && dy < 4 && dy > -BODY.tall;
+      over = Math.abs(dx) < BODY.wide && dy < 4 && dy > -BODY.tall,
+      passed = moved && crosses({ x: dx - this.went.x, y: dy - this.went.y }, { x: dx, y: dy });
 
     // The shaking itself does not count, only what comes after the dizziness.
-    if (this.lost && moved && this.move !== "dizzy" && crosses({ x: dx - this.went.x, y: dy - this.went.y }, { x: dx, y: dy })) this.lost = false;
+    if (this.lost && passed && this.move !== "dizzy") this.lost = false;
+    if (this.notice) this.announce(input, passed, dt);
 
     if (["sleep", "lieDown"].includes(this.move) && (stirred || input.keys || !this.may("sleep"))) this.play(this.move === "sleep" ? "wake" : "idle");
     // A slap ends the way it began.
@@ -246,6 +261,23 @@ export class Brain {
     this.advance(dt);
     this.glance(input, dt, unit);
     return this;
+  }
+
+  announce(input, passed, dt) {
+    const { notice } = this;
+    if (notice.rings < NOTICE.rings && notice.age >= notice.rings * NOTICE.every) {
+      notice.rings++;
+      this.events.push("timer");
+      // With its hands full it only shows the bubble.
+      if (!input.down && !this.slapping) {
+        this.going = false;
+        this.play("tell");
+      }
+    }
+    notice.age += dt;
+    // While the user is away it waits for them.
+    if ((input.away ?? this.quiet) < NOTICE.present) notice.seen += dt;
+    if (notice.seen > NOTICE.seen || (passed && !input.down && notice.age > NOTICE.least)) this.notices.shift();
   }
 
   keys(count) {

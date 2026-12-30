@@ -78,6 +78,15 @@ export class Sound {
       if (i % 2 === 0) this.tone(at + 0.2 + 0.2 * i, i % 4 ? 196 : 262, 0.3, 0.22);
     });
   }
+  // Two strokes of a bell, and it calls.
+  timer(at) {
+    for (const stroke of [0, 0.5])
+      [1319, 1047].forEach((f, i) => {
+        this.tone(at + stroke + 0.16 * i, f, 0.6, 0.3);
+        this.tone(at + stroke + 0.16 * i, 2 * f, 0.3, 0.08, "sine");
+      });
+    this.call(at + 0.9);
+  }
   dizzy(at) {
     for (let i = 0; i < 7; i++) this.tone(at + 0.28 * i, 760 - 60 * i, 0.27, 0.16, "sine", i % 2 ? 560 - 40 * i : 960 - 60 * i);
     this.tone(at + 2.35, 160, 0.25, 0.7, "sine", 60);

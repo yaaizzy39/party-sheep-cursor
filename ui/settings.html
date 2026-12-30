@@ -47,6 +47,22 @@
   #actions legend { margin-bottom: 0; color: var(--soft); font-size: 12px; }
   #actions .check { padding: 5px 0; }
   .check input { flex: none; }
+  .timer .when { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 8px; }
+  .timer .when label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .timer [type=radio] { width: 16px; height: 16px; margin: 0; accent-color: var(--pink); }
+  .timer [type=number], .timer [type=time], .timer [type=text] { font: inherit; color: var(--ink); padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; }
+  .timer [type=number] { width: 72px; }
+  .timer .what { display: flex; gap: 8px; }
+  .timer [type=text] { flex: 1; min-width: 0; }
+  .timer ul { list-style: none; margin: 10px 0 0; padding: 0; }
+  .timer ul:empty { display: none; }
+  .timer li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .timer li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .timer li small { display: block; color: var(--soft); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .timer button { flex: none; font: inherit; font-weight: 700; padding: 5px 14px; color: var(--pink); background: #FFF; border: 1px solid currentColor; border-radius: 8px; cursor: pointer; }
+  .timer button:disabled { color: var(--soft); border-color: var(--line); cursor: default; }
+  .timer p { margin: 6px 0 0; color: var(--soft); font-size: 12px; }
+  .timer p.wrong { color: #B3142E; }
   #error { color: #B3142E; margin: 12px 0 0; }
   #error:empty { display: none; }
 </style>
@@ -56,6 +72,15 @@
 </div>
 <main>
   <h1>Party Sheep Cursor</h1>
+  <form id="timer" novalidate><fieldset class="timer"><legend>タイマー</legend>
+    <div class="when">
+      <label><input type="radio" name="when" id="by-minutes" checked aria-label="何分後かで決める"><input type="number" id="minutes" min="1" max="1440" step="1" value="5" aria-label="何分後"> 分後</label>
+      <label><input type="radio" name="when" id="by-clock" aria-label="時刻で決める"><input type="time" id="clock" aria-label="時刻"> になったら</label>
+    </div>
+    <div class="what"><input type="text" id="words" aria-label="お知らせの言葉" autocomplete="off"><button id="set-timer">セット</button></div>
+    <p id="timer-note" role="status"></p>
+    <ul id="timers"></ul>
+  </fieldset></form>
   <fieldset><legend>色</legend><div class="coats" id="coats"></div>
     <div class="own">
       <label><input type="color" id="fur"><span><b>髪の毛</b><small id="fur-code"></small></span></label>

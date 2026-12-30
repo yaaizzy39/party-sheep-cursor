@@ -4,6 +4,9 @@ import { TAU, clamp, smooth } from "./space.js";
 const COLOURS = ["#FF5D8F", "#FFC53D", "#3DC9A5", "#4F9DFF", "#A06BFF", "#FF8A3D"],
   PAPER = "#FBF9F5",
   INK = "#1B1820",
+  // The bubble for what the sheep has to tell, in pixels: how wide its text may be, and how high its lines are.
+  NOTICE = { wide: 196, line: 18, head: 16, pad: 11 },
+  LETTERS = new Intl.Segmenter("ja"),
   pick = (list) => list[Math.floor(Math.random() * list.length)],
   spread = (a, b) => a + Math.random() * (b - a);
 
@@ -99,7 +102,9 @@ export class Effects {
     return !this.bits.length;
   }
 
-  draw(g, move, at) {
+  // `notice`: what the sheep has to tell: { title, text, px: a pixel in the sheep's units,
+  // room: where the bubble may be, from the feet }
+  draw(g, move, at, notice) {
     if (move === "dizzy") this.stars(g, at);
     if (move === "loading") this.dots(g, at);
     for (const b of this.bits) {
@@ -119,9 +124,10 @@ export class Effects {
         rimmed(g, b.colour, 1.4, () => note(g));
       } else if (b.kind === "z") this.letter(g, b, k);
       else if (b.kind === "ring") this.ring(g, k);
-      else this.bubble(g, b, at);
+      else if (!notice) this.bubble(g, b, at);
       g.restore();
     }
+    if (notice) this.notice(g, notice, at);
   }
 
   letter(g, b, k) {
@@ -172,28 +178,60 @@ export class Effects {
     g.translate(at.top.x, at.top.y - 24);
     g.scale(s, s);
     g.rotate(0.03 * Math.sin(38 * b.age) * (1 - smooth(b.age, 0.5, 1)));
-    const path = (grow) => {
-      g.beginPath();
-      g.roundRect(-w - grow, -h - grow, 2 * (w + grow), 2 * (h + grow), h);
-      g.moveTo(6 + grow, h - 1);
-      g.lineTo(0, h + 8 + 1.6 * grow);
-      g.lineTo(-6 - grow, h - 1);
-      g.closePath();
-    };
-    for (const [grow, colour] of [
-      [3.4, PAPER],
-      [1.6, INK],
-      [0, "#FFFFFF"],
-    ]) {
-      path(grow);
-      g.fillStyle = colour;
-      g.fill();
-    }
+    this.balloon(g, w, h, h, 0);
     g.fillStyle = INK;
     g.font = '900 14px "BIZ UDPGothic", "Yu Gothic UI", sans-serif';
     g.textAlign = "center";
     g.textBaseline = "middle";
     g.fillText("メェ〜！", 1, 1);
+  }
+  // An empty speech bubble round 0, 0, with its tip `tail` aside.
+  balloon(g, w, h, round, tail) {
+    for (const [grow, colour] of [
+      [3.4, PAPER],
+      [1.6, INK],
+      [0, "#FFFFFF"],
+    ]) {
+      g.beginPath();
+      g.roundRect(-w - grow, -h - grow, 2 * (w + grow), 2 * (h + grow), round);
+      g.moveTo(tail + 6 + grow, h - 1);
+      g.lineTo(tail, h + 8 + 1.6 * grow);
+      g.lineTo(tail - 6 - grow, h - 1);
+      g.closePath();
+      g.fillStyle = colour;
+      g.fill();
+    }
+  }
+  // Its letters are as large as any others on the screen, whatever the size of the sheep.
+  notice(g, { title, text, px, room }, at) {
+    const font = (size) => `700 ${size}px "BIZ UDPGothic", "Yu Gothic UI", sans-serif`,
+      { wide, line, head, pad } = NOTICE;
+    g.save();
+    g.font = font(13);
+    const lines = [""];
+    for (const { segment } of LETTERS.segment(text)) {
+      if (lines.at(-1) && g.measureText(lines.at(-1) + segment).width > wide) lines.push("");
+      lines[lines.length - 1] += segment;
+    }
+    const textWide = Math.max(...lines.map((l) => g.measureText(l).width));
+    g.font = font(11);
+    const w = Math.max(textWide, g.measureText(title).width, 60) / 2 + pad,
+      h = (head + line * lines.length) / 2 + 7,
+      // All of it stays in sight, even if it has to cover the sheep for that.
+      edge = 5,
+      x = clamp(at.top.x / px, room.left / px + w + edge, room.right / px - w - edge),
+      y = Math.max(at.top.y / px - h - 12, room.top / px + h + edge);
+    g.scale(px, px);
+    g.translate(x, y);
+    this.balloon(g, w, h, 12, clamp(at.top.x / px - x, 18 - w, w - 18));
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillStyle = "#D92B66";
+    g.fillText(title, 0, -h + 7 + head / 2);
+    g.fillStyle = INK;
+    g.font = font(13);
+    lines.forEach((l, i) => g.fillText(l, 0, -h + 7 + head + line * (i + 0.5)));
+    g.restore();
   }
   stars(g, at) {
     for (let i = 0; i < 5; i++) {

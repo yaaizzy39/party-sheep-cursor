@@ -2,6 +2,7 @@
 
 mod mouse;
 mod settings;
+mod timers;
 
 use mouse::Mouse;
 use serde::Deserialize;
@@ -14,6 +15,7 @@ use tauri::{
 };
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use timers::{Timer, Timers};
 use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
 
 /// The first part is what Tauri sets by itself; the sheep may be heard without having been clicked.
@@ -96,6 +98,31 @@ fn perform(app: AppHandle, name: String) -> Result<(), String> {
     app.emit_to("overlay", "do", name).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn get_timers(timers: State<Timers>) -> Vec<Timer> {
+    timers.get()
+}
+
+#[tauri::command]
+fn add_timer(app: AppHandle, timers: State<Timers>, at: u64, text: String) -> Result<(), String> {
+    timers.add(&app, at, &text)
+}
+
+#[tauri::command]
+fn remove_timer(app: AppHandle, timers: State<Timers>, id: u64) -> Result<(), String> {
+    timers.remove(&app, id)
+}
+
+/// The sheep is there and can tell the user something. Before that, a timer would go unheard.
+#[tauri::command]
+fn watch_timers(app: AppHandle) {
+    timers::watch(app, |app, timer| {
+        // Hidden or not, this is what the user has asked for.
+        show_sheep(app, true);
+        let _ = app.emit_to("overlay", "timer", timer);
+    });
+}
+
 fn open_overlay(app: &AppHandle) -> tauri::Result<()> {
     let window = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("overlay.html".into()))
         .title("Party Sheep Cursor")
@@ -146,10 +173,17 @@ fn open_settings(app: &AppHandle) {
 /// The menu entry that shows or hides the sheep.
 struct HideItem(MenuItem<Wry>);
 
-/// Leaves only the usual pointer, or brings the sheep back.
 fn toggle_sheep(app: &AppHandle) {
     let Some(window) = app.get_webview_window("overlay") else { return };
-    let shown = !window.is_visible().unwrap_or(true);
+    show_sheep(app, !window.is_visible().unwrap_or(true));
+}
+
+/// Leaves only the usual pointer, or brings the sheep back.
+fn show_sheep(app: &AppHandle, shown: bool) {
+    let Some(window) = app.get_webview_window("overlay") else { return };
+    if window.is_visible().is_ok_and(|now| now == shown) {
+        return;
+    }
     if shown {
         // What was clicked and typed in the meantime is no longer of interest.
         mouse::look();
@@ -168,6 +202,7 @@ fn make_tray(app: &AppHandle) -> tauri::Result<()> {
         .text("twirl", "パーティー！")
         .text("call", "メェ〜と鳴く")
         .separator()
+        .text("timer", "タイマー…")
         .text("settings", "設定…")
         .item(&hide)
         .separator()
@@ -181,6 +216,11 @@ fn make_tray(app: &AppHandle) -> tauri::Result<()> {
     .show_menu_on_left_click(false)
     .on_menu_event(|app, event| match event.id().as_ref() {
         "settings" => open_settings(app),
+        "timer" => {
+            open_settings(app);
+            // A new page begins with the timers anyway.
+            let _ = app.emit_to("settings", "show-timers", ());
+        }
         "quit" => app.exit(0),
         "hide" => toggle_sheep(app),
         name => {
@@ -210,13 +250,14 @@ fn main() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![tick, get_settings, set_settings, hotkey_works, set_hotkey, get_autostart, set_autostart, perform])
+        .invoke_handler(tauri::generate_handler![tick, get_settings, set_settings, hotkey_works, set_hotkey, get_autostart, set_autostart, perform, get_timers, add_timer, remove_timer, watch_timers])
         .setup(|app| {
             let app = app.handle();
             let store = Store::load(app);
             mouse::want_keys(store.get().allows("type"));
             let hotkey = store.get().hotkey;
             app.manage(store);
+            app.manage(Timers::load(app));
             mouse::watch();
             open_overlay(app)?;
             make_tray(app)?;

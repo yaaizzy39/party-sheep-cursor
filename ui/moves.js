@@ -651,6 +651,9 @@ clip.type = (t) => {
   return q;
 };
 
+// Telling the user something looks like calling, but the bubble says something else.
+clip.tell = clip.call;
+
 // How long each move takes in seconds. Walking and running go by the distance covered instead,
 // and rolling by how far the wheel is turned.
 export const MOVES = {
@@ -669,6 +672,7 @@ export const MOVES = {
   dizzy: { seconds: 4.4 },
   roll: { loop: true },
   call: { seconds: 1.3 },
+  tell: { seconds: 1.3 },
   tug: { seconds: 1.3, loop: true },
   // Goes by the presses: so many taps in one round.
   type: { taps: KEYS_AT.length, loop: true },
