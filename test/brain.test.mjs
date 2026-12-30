@@ -317,6 +317,42 @@ test("holds the very tip with both hands while dragging up or down, also in a pa
     });
   }
 });
+// Whether the sheep covers any of the lines from a to b.
+const covers = (b, from, to) =>
+  b.x + 42 > Math.min(from.x, to.x) && b.x - 42 < Math.max(from.x, to.x) && b.y > Math.min(from.y, to.y) - 15 && b.y - 95 < Math.max(from.y, to.y) + 15;
+test("keeps out of the way while text is selected, waits there and comes back", () => {
+  for (const [x, y] of [[900, 500], [900, 20], [900, 1060], [30, 500], [1890, 500], [10, 10]])
+    for (const [ex, ey] of [[300, 0], [-300, 0], [200, 200], [-200, 200], [200, -200], [-200, -200], [0, 300]]) {
+      const from = { x, y }, to = { x: Math.min(1919, Math.max(0, x + ex)), y: Math.min(1079, Math.max(0, y + ey)) };
+      if (Math.hypot(to.x - x, to.y - y) < 50) continue;
+      const b = settled(), name = JSON.stringify([from, to]);
+      run(b, 3, () => from);
+      const at = (t) => ({ x: x + (to.x - x) * Math.min(1, t), y: y + (to.y - y) * Math.min(1, t) });
+      const { seen } = run(b, 3, (t, i) => ({ ...at(t), left: i ? 0 : 1, down: true, text: true }));
+      assert.ok(!seen.has("tug"), name);
+      assert.ok(!covers(b, from, to), name);
+      const place = [b.x, b.y];
+      run(b, 1, () => ({ ...to, down: true, text: true }));
+      assert.deepEqual([b.x, b.y], place, name);
+      assert.equal(b.move, "idle");
+      run(b, 3, () => to);
+      assert.ok(Math.hypot(b.x - to.x, b.y - to.y) < 170, name);
+    }
+});
+test("stays far away or dizzy while text is selected, and holds on if that is turned off", () => {
+  const drag = (t) => ({ x: 900 + 200 * Math.min(1, t), down: true, text: true });
+  let b = settled();
+  Object.assign(b, { off: ["follow"], x: 300, y: 900 });
+  run(b, 2, drag);
+  assert.deepEqual([b.x, b.y], [300, 900]);
+  b = settled();
+  Object.assign(b, { lost: true, x: 300, y: 900 });
+  run(b, 2, drag);
+  assert.deepEqual([b.x, b.y, b.lost], [300, 900, true]);
+  b = settled();
+  b.off = ["select"];
+  assert.ok(run(b, 2, drag).seen.has("tug"));
+});
 test("a drag interrupts other moves and shaking does not end it", () => {
   for (const name of ["twirl", "dizzy", "call", "wake"]) {
     const b = settled();
@@ -379,6 +415,7 @@ test("does not do what is turned off", () => {
     call: ["call", 1, (t, i) => ({ middle: i ? 0 : 1 })],
     roll: ["roll", 1, (t, i) => ({ wheel: i ? 0 : 1 })],
     tug: ["tug", 1, (t) => ({ x: 900 + 150 * t, down: true })],
+    select: ["walk", 1, (t) => ({ x: 900 + 150 * t, down: true, text: true })],
     type: ["type", 2, every(10)],
     sit: ["sit", 10, () => ({})],
     sleep: ["lieDown", 60, () => ({})],

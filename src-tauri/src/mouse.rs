@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 use windows::{
-    core::{w, Result},
+    core::{w, Result, PCWSTR},
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
         Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST},
@@ -35,6 +35,8 @@ static LEFT: AtomicU32 = AtomicU32::new(0);
 static RIGHT: AtomicU32 = AtomicU32::new(0);
 static MIDDLE: AtomicU32 = AtomicU32::new(0);
 static DOWN: AtomicBool = AtomicBool::new(false);
+// Whether the pointer was the one for text when the left button went down.
+static TEXT: AtomicBool = AtomicBool::new(false);
 static WHEEL: AtomicI32 = AtomicI32::new(0);
 static KEYS: AtomicU32 = AtomicU32::new(0);
 // Whether the user wants the sheep to type along. If not, keys are not looked at.
@@ -63,6 +65,8 @@ pub struct Mouse {
     right: u32,
     middle: u32,
     down: bool,
+    /// The left button went down on text, so that a drag selects it.
+    text: bool,
     /// In notches, towards the user is positive.
     wheel: f64,
     /// How many keys for text were pressed.
@@ -146,6 +150,7 @@ fn note(flags: u32, data: i16) {
     let (first, second) = ((flags & RI_MOUSE_LEFT_BUTTON_DOWN, flags & RI_MOUSE_LEFT_BUTTON_UP), (flags & RI_MOUSE_RIGHT_BUTTON_DOWN, flags & RI_MOUSE_RIGHT_BUTTON_UP));
     let (left, right) = if swapped { (second, first) } else { (first, second) };
     if left.0 != 0 {
+        TEXT.store(pointer_is(&[IDC_IBEAM]), Relaxed);
         LEFT.fetch_add(1, Relaxed);
         DOWN.store(true, Relaxed);
     }
@@ -240,17 +245,20 @@ fn fullscreen() -> bool {
     full
 }
 
+/// Whether the system's pointer has one of these shapes. Some programs draw their own, which are none of them.
+fn pointer_is(shapes: &[PCWSTR]) -> bool {
+    let mut cursor = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
+    unsafe { GetCursorInfo(&mut cursor).is_ok() && shapes.iter().any(|&id| LoadCursorW(None, id).is_ok_and(|c| c == cursor.hCursor)) }
+}
+
 /// What the mouse is doing now and has done since the last call.
 pub fn look() -> Mouse {
     let mut at = POINT::default();
     let mut screen = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-    let mut cursor = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
-    let waiting = unsafe {
+    unsafe {
         let _ = GetCursorPos(&mut at);
         let _ = GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &mut screen);
-        let known = GetCursorInfo(&mut cursor).is_ok();
-        known && [IDC_WAIT, IDC_APPSTARTING].iter().any(|&id| LoadCursorW(None, id).is_ok_and(|c| c == cursor.hCursor))
-    };
+    }
     let area = screen.rcMonitor;
     Mouse {
         x: at.x,
@@ -259,11 +267,12 @@ pub fn look() -> Mouse {
         right: RIGHT.swap(0, Relaxed),
         middle: MIDDLE.swap(0, Relaxed),
         down: DOWN.load(Relaxed),
+        text: TEXT.load(Relaxed),
         wheel: WHEEL.swap(0, Relaxed) as f64 / WHEEL_DELTA as f64,
         keys: KEYS.swap(0, Relaxed),
         away: away(),
         fullscreen: fullscreen(),
-        waiting,
+        waiting: pointer_is(&[IDC_WAIT, IDC_APPSTARTING]),
         area: Area { left: area.left, top: area.top, right: area.right, bottom: area.bottom },
     }
 }

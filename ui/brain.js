@@ -28,6 +28,8 @@ const BESIDE = 58, // from the pointer to the sheep's feet, sideways
   // Where the feet are from the pointer while dragging: sideways, and up or down with the hands on the very tip.
   TOW = { beside: 20, below: 40 },
   TOW_UPRIGHT = { beside: 29, below: 27 },
+  // While text is selected: how far it keeps from the lines, and a little more for where it goes.
+  CLEAR = { gap: 30, spare: 12 },
   HAND = 4, // from the sole of a hand to its middle
   // How much of its attention the pointer gets during a move.
   GAZE = { idle: 1, sit: 1, loading: 0.5, walk: 1, run: 1, slapLeft: 1, slapRight: 1, tug: 1 };
@@ -105,6 +107,7 @@ export class Brain {
     this.grip = null; // while dragging: from the pointer to its feet, in pixels
     this.haul = null; // and how it walks along: speed, time in the cycle of steps, which way, how much,
     // and `upright`: how far the drag goes up or down and not sideways
+    this.shy = null; // while text is selected: `to`: where it goes to be out of the way
     this.last = null;
     this.shake = new Turns(70, 0.9);
     this.stroke = new Turns(9, 1.6);
@@ -196,7 +199,8 @@ export class Brain {
     };
   }
 
-  // input: { x, y, left, right, middle: presses since last time, down: left button held, wheel: notches,
+  // input: { x, y, left, right, middle: presses since last time, down: left button held,
+  //          text: that went down on text, wheel: notches,
   //          keys: presses of keys for text since last time,
   //          away: seconds since the user last did anything at all, fullscreen: some program has the whole screen,
   //          waiting: the system shows its waiting pointer, area: the screen the pointer is on }
@@ -234,6 +238,7 @@ export class Brain {
     this.hands(input, unit);
     this.wheel(wheel, dt);
     if (this.stroll) this.wander(input, dt, unit);
+    else if (this.shy) this.clear(input, dt, unit);
     else {
       this.walk(input, over, dt, unit);
       this.rest(input);
@@ -284,13 +289,25 @@ export class Brain {
         this.y = input.y + this.grip.y;
         this.grip = this.haul = null;
       }
+      if (this.shy) {
+        this.shy = null;
+        this.going = false;
+        if (["walk", "run"].includes(this.move)) this.play("idle");
+      }
       if (this.move === "tug") this.play("idle");
     } else {
-      this.hold ??= { x: input.x, y: input.y };
+      this.hold ??= { x: input.x, y: input.y, text: input.text && this.may("select") };
       const far = Math.hypot(input.x - this.hold.x, input.y - this.hold.y) / unit;
       const reach = this.follows || Math.hypot(this.hold.x - this.x, this.hold.y - this.y + 40 * unit) < NEAR * unit;
       // Whatever it is doing, a drag comes first.
-      if (this.may("tug") && reach && this.move !== "tug" && (this.grip || far > DRAG)) {
+      if (this.hold.text) {
+        if (far > DRAG && !this.lost && !this.shy) {
+          this.shy = { to: null };
+          this.slaps = [];
+          this.going = false;
+          if (this.slapping || ["walk", "run"].includes(this.move)) this.play("idle");
+        }
+      } else if (this.may("tug") && reach && this.move !== "tug" && (this.grip || far > DRAG)) {
         this.going = false;
         this.grip ??= { x: this.x - input.x, y: this.y - input.y };
         this.haul ??= { x: 0, y: 0, t: 0, way: 1, much: 0, upright: steep(input.x - this.hold.x, input.y - this.hold.y) };
@@ -302,7 +319,7 @@ export class Brain {
     const middle = input.middle && this.may("call");
     if (middle && this.move === "tug") this.events.push("call");
     else if (middle && (!this.busy || this.slapping)) this.ask("call");
-    if (this.move === "tug" || this.rolling) return;
+    if (this.move === "tug" || this.rolling || this.shy) return;
     for (const [n, name] of [
       [input.left, "slapLeft"],
       [input.right, "slapRight"],
@@ -329,7 +346,7 @@ export class Brain {
   wheel(notches, dt) {
     const { roll } = this;
     roll.still += dt;
-    if (notches && this.may("roll") && !this.busy && this.move !== "tug") {
+    if (notches && this.may("roll") && !this.busy && this.move !== "tug" && !this.shy?.to) {
       if (!this.rolling) {
         roll.at = roll.to = 0;
         this.going = false;
@@ -410,6 +427,47 @@ export class Brain {
     this.speed = 0;
     const rest = GAZE[this.move] ? (this.under ? 1 : 0.45) * this.toward(input, unit).yaw : -0.24 * this.side;
     this.yaw += turnBy(this.yaw, this.busy || this.rolling ? 0 : rest) * (1 - Math.exp(-dt * 8));
+  }
+
+  // Keeps out of the way while text is selected, and otherwise waits where it is.
+  clear(input, dt, unit) {
+    const { shy, hold } = this,
+      room = this.room(input.area, unit),
+      [left, right] = [Math.min(hold.x, input.x), Math.max(hold.x, input.x)],
+      [top, bottom] = [Math.min(hold.y, input.y), Math.max(hold.y, input.y)],
+      gap = CLEAR.gap * unit,
+      [wide, tall] = [EARS * unit, 104 * unit],
+      hides = ({ x, y }) => x + wide > left - gap && x - wide < right + gap && y > top - gap && y - tall < bottom + gap;
+    if (hides(shy.to || this)) {
+      const far = gap + CLEAR.spare * unit,
+        x = clamp(this.x, left - BESIDE * unit, right + BESIDE * unit),
+        above = { x, y: top - far },
+        below = { x, y: bottom + far + tall },
+        before = { x: left - far - wide, y: this.y },
+        after = { x: right + far + wide, y: this.y },
+        // Best where the selection comes from, so that it need not move again.
+        sides = input.x < hold.x ? [after, before] : [before, after],
+        spots = (input.y < hold.y ? [below, ...sides, above] : [above, ...sides, below]).map((spot) => ({
+          x: clamp(spot.x, room.left, Math.max(room.left, room.right)),
+          y: clamp(spot.y, room.top, Math.max(room.top, room.bottom)),
+        }));
+      // If the selection fills the screen, at least not at the pointer.
+      shy.to = spots.find((spot) => !hides(spot)) || { x: 2 * input.x < room.left + room.right ? room.right : room.left, y: spots[1].y };
+      if (this.busy || this.rolling) this.play("idle");
+    }
+    if (shy.to) {
+      const ex = shy.to.x - this.x,
+        ey = shy.to.y - this.y,
+        wish = clamp(Math.hypot(ex, ey) * 6, 160 * unit, 1500 * unit);
+      this.going = !this.stride(ex, ey, wish, this.toward(input, unit).yaw, dt, unit);
+      if (this.going) return;
+      shy.to = null;
+      this.play("idle");
+    }
+    this.speed = 0;
+    const rest = this.busy || this.rolling ? 0 : (this.under ? 1 : 0.45) * this.toward(input, unit).yaw;
+    this.yaw += turnBy(this.yaw, rest) * (1 - Math.exp(-dt * 8));
+    this.rest(input);
   }
 
   // One picture's worth of the way to a place that is ex, ey from here. Close to it, it turns to `near`.
