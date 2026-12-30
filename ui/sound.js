@@ -12,8 +12,7 @@ export class Sound {
   start() {
     if (this.audio) return;
     this.audio = new AudioContext();
-    this.out = this.audio.createGain();
-    this.out.connect(this.audio.destination);
+    this.open();
     for (const [name, code] of Object.entries(VOICE)) {
       const bytes = Uint8Array.from(atob(code), (c) => c.charCodeAt(0));
       this.audio.decodeAudioData(bytes.buffer).then(
@@ -21,6 +20,19 @@ export class Sound {
         (error) => console.error(name, error),
       );
     }
+  }
+
+  open() {
+    this.out = this.audio.createGain();
+    this.out.connect(this.audio.destination);
+  }
+
+  // Silences what is playing, and the notes that are still to come. Later sounds go through a new outlet.
+  hush() {
+    if (!this.audio) return;
+    // Fading for a moment avoids a crackle.
+    this.out.gain.setTargetAtTime(0, this.audio.currentTime, 0.01);
+    this.open();
   }
 
   play(name) {

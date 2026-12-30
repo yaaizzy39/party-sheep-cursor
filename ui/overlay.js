@@ -24,7 +24,10 @@ const apply = (next) => {
 apply(settings);
 await listen("settings", ({ payload }) => apply(payload));
 await listen("do", ({ payload }) => shown && brain?.ask(payload));
-await listen("shown", ({ payload }) => (shown = payload));
+await listen("shown", ({ payload }) => {
+  shown = payload;
+  if (!shown) sound.hush();
+});
 sound.start();
 
 function draw() {
@@ -67,7 +70,8 @@ async function frame(now) {
       for (const name of brain.events) {
         effects.event(name, at);
         // On a stroll it plays by itself, perhaps during a call or a film, so it keeps quiet.
-        if (!brain.stroll) sound.play(name);
+        // It may also have been hidden while this picture was being made.
+        if (shown && !brain.stroll) sound.play(name);
       }
       effects.step(dt, brain.move, at);
       if (now - drawn > 24) {
