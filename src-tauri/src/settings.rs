@@ -29,6 +29,10 @@ pub struct Settings {
     pub fur: String,
     pub skin: String,
     pub saved: Vec<Look>,
+    /// What it is wearing, by the names in ui/outfits.js. Empty is nothing but its wool.
+    pub outfit: String,
+    /// The colouring to go back to when the outfit is taken off.
+    pub plain: Look,
     /// Pixels in one of the sheep's units; it is about 95 units tall.
     pub size: f64,
     pub volume: f64,
@@ -52,7 +56,7 @@ impl Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { coat: "classic".into(), fur: String::new(), skin: String::new(), saved: Vec::new(), size: 0.9, volume: 0.4, border: true, off: Vec::new(), hotkey: "Ctrl+Alt+KeyP".into() }
+        Self { coat: "classic".into(), fur: String::new(), skin: String::new(), saved: Vec::new(), outfit: String::new(), plain: Look::default(), size: 0.9, volume: 0.4, border: true, off: Vec::new(), hotkey: "Ctrl+Alt+KeyP".into() }
     }
 }
 
@@ -63,7 +67,7 @@ impl Settings {
         self.volume = within(self.volume, 0.0, 1.0, 0.4);
         check_colour(&mut self.fur);
         check_colour(&mut self.skin);
-        for look in &mut self.saved {
+        for look in self.saved.iter_mut().chain([&mut self.plain]) {
             check_colour(&mut look.fur);
             check_colour(&mut look.skin);
         }
@@ -129,6 +133,17 @@ mod tests {
     fn keeps_only_real_colours() {
         let s = serde_json::from_str::<Settings>(r##"{"fur": "#12abEF", "skin": "red"}"##).unwrap().checked();
         assert_eq!((s.fur.as_str(), s.skin.as_str()), ("#12abEF", ""));
+    }
+
+    #[test]
+    fn keeps_outfit_and_former_colours() {
+        let old = serde_json::from_str::<Settings>("{}").unwrap().checked();
+        assert_eq!(old.outfit, "");
+        let text = r##"{"outfit": "carpenter", "plain": {"coat": "night", "fur": "#112233", "skin": "x"}}"##;
+        let s = serde_json::from_str::<Settings>(text).unwrap().checked();
+        let again = serde_json::from_str::<Settings>(&serde_json::to_string(&s).unwrap()).unwrap().checked();
+        assert_eq!(again.outfit, "carpenter");
+        assert_eq!((again.plain.coat.as_str(), again.plain.fur.as_str(), again.plain.skin.as_str()), ("night", "#112233", ""));
     }
 
     #[test]

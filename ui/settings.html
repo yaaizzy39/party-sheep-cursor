@@ -25,8 +25,24 @@
   .coats div { position: relative; }
   .coats button { position: absolute; top: -7px; right: -7px; width: 22px; height: 22px; padding: 0; font: 700 14px/1 sans-serif; color: #FFF; background: var(--ink); border: 2px solid #FFF; border-radius: 50%; cursor: pointer; display: none; }
   .coats label:has(:checked) + button { display: block; }
-  #keep, .keys button { font: inherit; font-weight: 700; padding: 6px 14px; color: var(--pink); background: #FFF; border: 1px solid currentColor; border-radius: 8px; cursor: pointer; }
-  #keep:disabled, .keys button:disabled { color: var(--soft); border-color: var(--line); cursor: default; }
+  .outfits { display: flex; flex-wrap: wrap; gap: 12px; }
+  .outfits div { position: relative; }
+  .outfits button { position: absolute; top: -7px; right: -7px; width: 22px; height: 22px; padding: 0; font: 700 14px/1 sans-serif; color: #FFF; background: var(--ink); border: 2px solid #FFF; border-radius: 50%; cursor: pointer; display: none; }
+  .outfits label:has(:checked) + button { display: block; }
+  .add { display: flex; align-items: center; gap: 8px 12px; margin-top: 12px; }
+  .add button { flex: none; }
+  .add small { color: var(--soft); font-size: 12px; line-height: 1.4; }
+  #character-note { white-space: pre-line; }
+  #character-note:empty { display: none; }
+  #drop { position: fixed; inset: 0; z-index: 2; display: grid; place-items: center; font-size: 18px; font-weight: 700; color: var(--pink); background: #FFFFFFE6; outline: 4px dashed var(--pink); outline-offset: -14px; pointer-events: none; }
+  .outfits label { position: relative; display: grid; justify-items: center; gap: 4px; font-size: 12px; cursor: pointer; }
+  .outfits input { position: absolute; opacity: 0; }
+  .outfits canvas { width: 84px; height: 96px; border-radius: 12px; background: #FFF3F7; border: 1px solid var(--line); outline: 3px solid transparent; }
+  .outfits input:checked + canvas { outline-color: var(--pink); }
+  .outfits input:focus-visible + canvas { outline: 3px solid #4F9DFF; outline-offset: 2px; }
+  .own .do { display: flex; flex-wrap: wrap; gap: 8px; }
+  #keep, #reset, #add-character, .keys button { font: inherit; font-weight: 700; padding: 6px 14px; color: var(--pink); background: #FFF; border: 1px solid currentColor; border-radius: 8px; cursor: pointer; }
+  #keep:disabled, #reset:disabled, .keys button:disabled { color: var(--soft); border-color: var(--line); cursor: default; }
   .own { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 24px; margin-top: 14px; }
   .own label { display: flex; align-items: center; gap: 10px; cursor: pointer; }
   .own input { width: 48px; height: 34px; padding: 3px; background: #FFF; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
@@ -97,11 +113,16 @@
     </div>
   </header>
   <section class="page" role="tabpanel" id="sheep" aria-labelledby="tab-sheep">
+  <fieldset><legend>お着替え</legend><div class="outfits" id="outfits"></div>
+    <div class="add"><button type="button" id="add-character">キャラを追加…</button><small>キャラファイル (.sheep) をこの画面にドラッグしても追加できます。</small></div>
+    <input type="file" id="character-file" accept=".sheep" multiple hidden>
+    <p class="note" id="character-note" role="status"></p>
+  </fieldset>
   <fieldset><legend>色</legend><div class="coats" id="coats"></div>
     <div class="own">
       <label><input type="color" id="fur"><span><b>髪の毛</b><small id="fur-code"></small></span></label>
       <label><input type="color" id="skin"><span><b>体</b><small id="skin-code"></small></span></label>
-      <button type="button" id="keep">配色を保存</button>
+      <div class="do"><button type="button" id="keep">配色を保存</button><button type="button" id="reset">元の色に戻す</button></div>
     </div>
   </fieldset>
   <label class="row"><span class="name">大きさ</span><input type="range" id="size" min="0.5" max="1.5" step="0.05"></label>
@@ -136,5 +157,6 @@
   <p class="note" id="no-timers">まだありません。セットしたタイマーはここに残り、いつでもオン・オフできます。</p>
   </section>
 </main>
+<div id="drop" hidden>ここにドロップしてキャラを追加</div>
 <script type="module" src="settings.js"></script>
 </html>

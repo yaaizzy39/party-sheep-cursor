@@ -1,0 +1,27 @@
+{
+  "format": "party-sheep-character",
+  "version": 1,
+  "id": "wizard",
+  "name": "まほうつかい",
+  "colors": { "fur": "#CDE6F5", "ear": "#E9A6B4" },
+  "parts": [
+    {
+      "type": "tunic",
+      "color": "#6C55B8",
+      "line": "#3B2A78",
+      "hem": "plain",
+      "length": 5,
+      "belt": { "color": "#F2C14E", "line": "#9A6B14" }
+    },
+    { "type": "shape", "on": "head", "color": "#5A44A6", "balls": [[0, 28.5, -4, 29, 2.4, 26]] },
+    { "type": "shape", "on": "head", "color": "#6C55B8", "balls": [[0, 32, -4, 17, 6, 17], [1, 43, -5, 10.5], [5, 54, -6, 5], [11, 59, -6, 2.6]] },
+    {
+      "type": "plate",
+      "on": "head",
+      "z": 15,
+      "color": "#FFD75E",
+      "line": "#9A6B14",
+      "points": [[0, 45], [1.6, 40.7], [6.2, 40.5], [2.6, 37.7], [3.8, 33.3], [0, 35.8], [-3.8, 33.3], [-2.6, 37.7], [-6.2, 40.5], [-1.6, 40.7]]
+    }
+  ]
+}

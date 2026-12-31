@@ -1,8 +1,10 @@
 // The settings page. Changes take effect at once.
 import { ACTIONS } from "./actions.js";
+import { readCharacter, readCharacters } from "./character.js";
 import { COATS, coatOf } from "./coats.js";
 import { Effects } from "./effects.js";
 import { MOVES, blend } from "./moves.js";
+import { allOutfits, nameOf, outfitOf, setCharacters, topOf } from "./outfits.js";
 import { drawSheep, landmarks } from "./sheep.js";
 import "./timers.js";
 
@@ -50,9 +52,12 @@ function save() {
 const OWN = ["fur", "skin"],
   MOST_SAVED = 24,
   same = (a, b) => ["coat", ...OWN].every((key) => a[key] === b[key]),
+  // The colours that belong to what it is wearing.
+  usual = () => outfitOf(settings.outfit)?.look || { coat: "classic", fur: "", skin: "" },
   look = () => ({ coat: settings.coat, fur: settings.fur, skin: settings.skin }),
   ready = Object.entries(COATS).map(([coat, { label }]) => ({ label, look: { coat, fur: "", skin: "" } }));
-let choices = [];
+let choices = [],
+  drawPlain = () => {};
 
 function showColours() {
   const coat = coatOf(settings.coat, settings);
@@ -62,6 +67,8 @@ function showColours() {
   }
   for (const choice of choices) choice.input.checked = same(choice.look, settings);
   $("keep").disabled = choices.some((choice) => choice.input.checked) || settings.saved.length >= MOST_SAVED;
+  $("reset").disabled = same(usual(), settings);
+  drawPlain();
 }
 function listLooks() {
   const saved = settings.saved.map((look, i) => ({ label: `保存 ${i + 1}`, look, saved: true }));
@@ -95,6 +102,130 @@ function listLooks() {
   $("coats").replaceChildren(...choices.map((choice) => choice.box));
   showColours();
 }
+// ---- Dressing up ----
+
+// An outfit brings colours of its own. Those worn before are kept in `plain` for when it is taken off.
+function wear(outfit) {
+  if (!settings.outfit) settings.plain = look();
+  Object.assign(settings, outfit ? outfitOf(outfit).look : settings.plain, { outfit });
+  showColours();
+  save();
+}
+function listOutfits() {
+  const boxes = [["", { name: "いつもの" }], ...allOutfits()].map(([id, outfit]) => {
+    const box = document.createElement("div"),
+      name = document.createElement("label"),
+      input = Object.assign(document.createElement("input"), { type: "radio", name: "outfit", checked: id === settings.outfit }),
+      picture = Object.assign(document.createElement("canvas"), { width: 168, height: 192 }),
+      c = picture.getContext("2d"),
+      draw = () => {
+        const { coat, ...own } = outfit.look || (settings.outfit ? settings.plain : look());
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.clearRect(0, 0, picture.width, picture.height);
+        // A tall hat has to fit in as well.
+        const scale = 155 / (60 + topOf(id));
+        c.setTransform(scale, 0, 0, scale, 84, 172);
+        drawSheep(c, MOVES.idle.pose(0), { coat: coatOf(coat, own), outfit: id });
+      };
+    draw();
+    // Its own colours can change while the page is open.
+    if (!id) drawPlain = draw;
+    input.addEventListener("change", () => wear(id));
+    name.append(input, picture, outfit.name);
+    box.append(name);
+    if (outfit.id) {
+      // Only shown on the one that it wears. The user still has the file and can add it again.
+      const remove = Object.assign(document.createElement("button"), { type: "button", textContent: "×", title: "このキャラを削除", ariaLabel: `${outfit.name}を削除` });
+      remove.addEventListener("click", () => removeCharacter(id, outfit));
+      box.append(remove);
+    }
+    return box;
+  });
+  $("outfits").replaceChildren(...boxes);
+}
+
+// ---- Characters from files ----
+
+const noteCharacter = (text, wrong = false) => {
+  $("character-note").textContent = text;
+  $("character-note").classList.toggle("wrong", wrong);
+};
+async function loadCharacters() {
+  setCharacters(readCharacters(await invoke("get_characters")));
+}
+async function removeCharacter(name, { id, name: label }) {
+  try {
+    await invoke("remove_character", { id });
+    await loadCharacters();
+    wear("");
+    listOutfits();
+    $("outfits").querySelector("input").focus();
+    noteCharacter(`「${label}」を削除しました。`);
+  } catch (error) {
+    noteCharacter(`削除できませんでした: ${error}`, true);
+  }
+}
+async function addCharacters(files) {
+  const added = [],
+    wrong = [];
+  for (const file of files)
+    try {
+      // Anything might have been dropped here, so a film is not even read.
+      if (file.size > 256 * 1024) throw new Error("ファイルが大きすぎます");
+      const text = await file.text(),
+        character = readCharacter(text);
+      await invoke("add_character", { id: character.id, text });
+      added.push(character);
+    } catch (error) {
+      wrong.push(`「${file.name}」を追加できませんでした: ${error.message || error}`);
+    }
+  if (added.length) {
+    await loadCharacters();
+    // It puts on what has just come.
+    wear(nameOf(added.at(-1)));
+    listOutfits();
+  }
+  noteCharacter([...(added.length ? [`${added.map(({ name }) => `「${name}」`).join("")}を追加しました。`] : []), ...wrong].join("\n"), !!wrong.length);
+}
+$("add-character").addEventListener("click", () => $("character-file").click());
+$("character-file").addEventListener("change", async () => {
+  await addCharacters([...$("character-file").files]);
+  // Or the same file could not be chosen again.
+  $("character-file").value = "";
+});
+let over = 0;
+const hasFiles = (event) => event.dataTransfer?.types.includes("Files"),
+  showDrop = (on) => ($("drop").hidden = !on);
+addEventListener("dragenter", (event) => {
+  if (!hasFiles(event)) return;
+  over++;
+  showDrop(true);
+});
+addEventListener("dragleave", (event) => {
+  if (hasFiles(event) && --over <= 0) showDrop((over = 0));
+});
+// Without this the page would go away and show the file instead.
+addEventListener("dragover", (event) => {
+  event.preventDefault();
+  event.dataTransfer.dropEffect = hasFiles(event) ? "copy" : "none";
+});
+addEventListener("drop", (event) => {
+  event.preventDefault();
+  showDrop((over = 0));
+  if (!event.dataTransfer.files.length) return;
+  showTab("sheep");
+  addCharacters([...event.dataTransfer.files]);
+});
+try {
+  await loadCharacters();
+  // Its file is gone.
+  if (settings.outfit && !outfitOf(settings.outfit)) wear("");
+} catch (error) {
+  noteCharacter(`追加したキャラを読めませんでした: ${error}`, true);
+}
+listOutfits();
+showColours();
+
 for (const part of OWN)
   $(part).addEventListener("input", () => {
     settings[part] = $(part).value;
@@ -105,6 +236,11 @@ $("keep").addEventListener("click", () => {
   settings.saved = [...settings.saved, look()];
   listLooks();
   choices.at(-1).input.focus();
+  save();
+});
+$("reset").addEventListener("click", () => {
+  Object.assign(settings, usual());
+  showColours();
   save();
 });
 listLooks();
@@ -212,7 +348,7 @@ function play(name) {
 for (const button of document.querySelectorAll("[data-do]"))
   button.addEventListener("click", () => {
     play(button.dataset.do);
-    effects.event(button.dataset.do, landmarks(pose));
+    effects.event(button.dataset.do, landmarks(pose, settings.outfit));
     invoke("perform", { name: button.dataset.do }).catch(console.error);
   });
 
@@ -234,8 +370,8 @@ function frame(now) {
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, w, h);
   g.setTransform(unit, 0, 0, unit, w / 2, h * 0.7);
-  drawSheep(g, pose, { coat: coatOf(settings.coat, settings), border: settings.border, pixel: 1 / unit });
-  const at = landmarks(pose);
+  drawSheep(g, pose, { coat: coatOf(settings.coat, settings), outfit: settings.outfit, border: settings.border, pixel: 1 / unit });
+  const at = landmarks(pose, settings.outfit);
   effects.step(dt, move, at);
   effects.draw(g, move, at);
 }

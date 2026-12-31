@@ -4,25 +4,36 @@
 <title>Moves</title>
 <style>body{margin:0;background:#8fb0c8;font:13px sans-serif}canvas{display:block}</style>
 <canvas id="sheet"></canvas><p id="note"></p>
-<!-- Every move at a few moments. ?coat=pink picks a colour, ?fur=%23ff0000&skin=%2300ff00 your own, ?only=walk,run some of the moves, ?shift=0.5 moments in between. -->
+<!-- Every move at a few moments. ?coat=pink picks a colour, ?fur=%23ff0000&skin=%2300ff00 your own, ?outfit=carpenter dresses it, ?file=characters/wizard.sheep as a character file says, ?only=walk,run some of the moves, ?yaw=1.6 turns it, ?zoom=2 enlarges it, ?shift=0.5 moments in between. -->
 <script type="module">
   import { MOVES } from "../ui/moves.js";
   import { drawSheep } from "../ui/sheep.js";
+  import { readCharacter } from "../ui/character.js";
+  import { nameOf, setCharacters } from "../ui/outfits.js";
   import { coatOf } from "../ui/coats.js";
   const ask = new URLSearchParams(location.search),
     names = (ask.get("only") || Object.keys(MOVES).join()).split(","),
-    COLUMNS = 8, W = 170, H = 190, SCALE = 1.35,
+    COLUMNS = 8, ZOOM = Number(ask.get("zoom") || 1), W = 170 * ZOOM, H = 190 * ZOOM, SCALE = 1.35 * ZOOM,
     sheet = document.getElementById("sheet"), g = sheet.getContext("2d");
   sheet.width = W * COLUMNS;
   sheet.height = H * names.length;
+  let outfit = ask.get("outfit"), own = { fur: ask.get("fur"), skin: ask.get("skin") };
+  if (ask.get("file")) {
+    const character = readCharacter(await (await fetch(`../${ask.get("file")}`)).text());
+    setCharacters([character]);
+    outfit = nameOf(character);
+    own = character.look;
+  }
   let spent = 0;
   names.forEach((name, row) => {
     for (let i = 0; i < COLUMNS; i++) {
       const cell = new OffscreenCanvas(W, H), c = cell.getContext("2d"), t = (i + Number(ask.get("shift") || 0)) / COLUMNS;
-      c.translate(W / 2, H - 28);
+      c.translate(W / 2, H - 28 * ZOOM);
       c.scale(SCALE, SCALE);
       const from = performance.now();
-      drawSheep(c, MOVES[name].pose(t), { coat: coatOf(ask.get("coat"), { fur: ask.get("fur"), skin: ask.get("skin") }) });
+      const pose = MOVES[name].pose(t);
+      pose.root.yaw += Number(ask.get("yaw") || 0);
+      drawSheep(c, pose, { outfit, coat: coatOf(ask.get("coat"), own) });
       spent += performance.now() - from;
       g.drawImage(cell, i * W, row * H);
       g.fillText(`${name} ${t.toFixed(2)}`, i * W + 6, row * H + 12);

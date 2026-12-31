@@ -2,7 +2,9 @@
 import { Brain } from "./brain.js";
 import { Effects } from "./effects.js";
 import { Sound } from "./sound.js";
+import { readCharacters } from "./character.js";
 import { coatOf } from "./coats.js";
+import { setCharacters, topOf } from "./outfits.js";
 import { drawSheep, landmarks } from "./sheep.js";
 import { noticeOf } from "./timer.js";
 
@@ -24,6 +26,9 @@ const apply = (next) => {
   sound.volume = settings.volume;
 };
 apply(settings);
+const dress = () => invoke("get_characters").then((texts) => setCharacters(readCharacters(texts)), console.error);
+await dress();
+await listen("characters", dress);
 await listen("settings", ({ payload }) => apply(payload));
 await listen("do", ({ payload }) => shown && brain?.ask(payload));
 await listen("shown", ({ payload }) => {
@@ -45,8 +50,8 @@ function draw() {
   g.clearRect(0, 0, w, h);
   g.setTransform(unit, 0, 0, unit, Math.round(w * FEET.x), Math.round(h * FEET.y));
   const pose = brain.picture();
-  drawSheep(g, pose, { coat: coatOf(settings.coat, settings), border: settings.border, pixel: 1 / unit });
-  effects.draw(g, brain.move, landmarks(pose), brain.notice && { ...brain.notice.what, px: 1 / settings.size, room: sight(w, h, unit) });
+  drawSheep(g, pose, { coat: coatOf(settings.coat, settings), outfit: settings.outfit, border: settings.border, pixel: 1 / unit });
+  effects.draw(g, brain.move, landmarks(pose, settings.outfit), brain.notice && { ...brain.notice.what, px: 1 / settings.size, room: sight(w, h, unit) });
 }
 // What can be seen of the window, from the feet and in the sheep's units.
 function sight(w, h, unit) {
@@ -86,10 +91,10 @@ async function frame(now) {
         brain = new Brain(input, settings.size * dpr);
         invoke("watch_timers").catch(console.error);
       }
-      brain.above = NOTICE_TALL / settings.size;
+      brain.above = NOTICE_TALL / settings.size + topOf(settings.outfit) - 36;
       brain.off = settings.off;
       brain.step(dt, input, settings.size * dpr);
-      const at = { ...landmarks(brain.pose), hit: brain.hit };
+      const at = { ...landmarks(brain.pose, settings.outfit), hit: brain.hit };
       for (const name of brain.events) {
         effects.event(name, at);
         // On a stroll it plays by itself, perhaps during a call or a film, so it keeps quiet.

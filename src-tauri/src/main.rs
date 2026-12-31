@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod caret;
+mod characters;
 mod mouse;
 mod settings;
 mod timers;
@@ -58,6 +59,23 @@ fn set_settings(app: AppHandle, store: State<Store>, mut next: Settings) -> Resu
     let kept = store.set(&app, next)?;
     mouse::want_keys(kept.wants_keys());
     app.emit("settings", kept).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_characters(app: AppHandle) -> Result<Vec<String>, String> {
+    characters::all(&app)
+}
+
+#[tauri::command]
+fn add_character(app: AppHandle, id: String, text: String) -> Result<(), String> {
+    characters::add(&app, &id, &text)?;
+    app.emit_to("overlay", "characters", ()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn remove_character(app: AppHandle, id: String) -> Result<(), String> {
+    characters::delete(&app, &id)?;
+    app.emit_to("overlay", "characters", ()).map_err(|e| e.to_string())
 }
 
 /// Whether the shortcut is ours. Another program may have taken it first.
@@ -168,6 +186,8 @@ fn open_settings(app: &AppHandle, tab: Option<&'static str>) {
             .inner_size(720.0, 640.0)
             .min_inner_size(560.0, 460.0)
             .center()
+            // Files are dropped on the page itself, which reads them.
+            .disable_drag_drop_handler()
             .additional_browser_args(BROWSER_ARGS)
             .build();
         if let Err(error) = made {
@@ -252,7 +272,7 @@ fn main() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![tick, get_settings, set_settings, hotkey_works, set_hotkey, get_autostart, set_autostart, perform, get_timers, put_timer, remove_timer, watch_timers])
+        .invoke_handler(tauri::generate_handler![tick, get_settings, set_settings, get_characters, add_character, remove_character, hotkey_works, set_hotkey, get_autostart, set_autostart, perform, get_timers, put_timer, remove_timer, watch_timers])
         .setup(|app| {
             let app = app.handle();
             let store = Store::load(app);
