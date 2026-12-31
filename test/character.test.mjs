@@ -35,10 +35,10 @@ test("turns down what cannot be drawn", () => {
   assert.throws(() => readCharacter("not json"), /読めません/);
   assert.throws(() => readCharacter(" ".repeat(70000)), /大きすぎ/);
 });
-test("one bad file does not spoil the others, and the app's own outfits stay", () => {
-  setCharacters(readCharacters(["{", JSON.stringify({ ...base, id: "carpenter" })]));
-  assert.equal(outfitOf("+carpenter").name, "ぼく");
-  assert.equal(outfitOf("carpenter").name, "大工さん");
+test("one bad file does not spoil the others, and the app has no outfits of its own", () => {
+  assert.equal(allOutfits().length, 0);
+  setCharacters(readCharacters(["{", JSON.stringify(base)]));
+  assert.equal(outfitOf("+me").name, "ぼく");
   setCharacters([]);
-  assert.equal(allOutfits().length, 1);
+  assert.equal(allOutfits().length, 0);
 });

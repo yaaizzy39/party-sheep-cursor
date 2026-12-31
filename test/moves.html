@@ -4,7 +4,7 @@
 <title>Moves</title>
 <style>body{margin:0;background:#8fb0c8;font:13px sans-serif}canvas{display:block}</style>
 <canvas id="sheet"></canvas><p id="note"></p>
-<!-- Every move at a few moments. ?coat=pink picks a colour, ?fur=%23ff0000&skin=%2300ff00 your own, ?outfit=carpenter dresses it, ?file=characters/wizard.sheep as a character file says, ?only=walk,run some of the moves, ?yaw=1.6 turns it, ?zoom=2 enlarges it, ?shift=0.5 moments in between. -->
+<!-- Every move at a few moments. ?coat=pink picks a colour, ?fur=%23ff0000&skin=%2300ff00 your own, ?file=characters/wizard.sheep as a character file says, ?only=walk,run some of the moves, ?yaw=1.6 turns it, ?zoom=2 enlarges it, ?shift=0.5 moments in between. -->
 <script type="module">
   import { MOVES } from "../ui/moves.js";
   import { drawSheep } from "../ui/sheep.js";
@@ -17,7 +17,7 @@
     sheet = document.getElementById("sheet"), g = sheet.getContext("2d");
   sheet.width = W * COLUMNS;
   sheet.height = H * names.length;
-  let outfit = ask.get("outfit"), own = { fur: ask.get("fur"), skin: ask.get("skin") };
+  let outfit, own = { fur: ask.get("fur"), skin: ask.get("skin") };
   if (ask.get("file")) {
     const character = readCharacter(await (await fetch(`../${ask.get("file")}`)).text());
     setCharacters([character]);

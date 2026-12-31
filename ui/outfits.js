@@ -2,33 +2,11 @@
 import { INK, borders, chain, hull, ink, oval, surface, trace, tube, within } from "./paint.js";
 import { TAU, add, along, between, facing, len, mix, project, sub, times, vec } from "./space.js";
 
-// The outfits that come with the app, in the form that character.js makes of a file.
-const CARPENTER = {
-  name: "大工さん",
-  look: { coat: "classic", fur: "#EDA3E8", skin: "" },
-  coat: {},
-  tunic: {
-    color: "#8BE084",
-    line: "#4C9A50",
-    hem: "ragged",
-    length: 0,
-    belt: { color: "#8F6040", line: "#583722" },
-    buckle: { color: "#FFAE2B", line: "#A8610C" },
-  },
-  glasses: { frame: "#FFF0D6", lens: "#7050345C", shine: "#FFFFFF4D", size: 1 },
-  // The saw on its back.
-  pieces: [
-    { type: "plate", on: "body", z: -12.5, color: "#BFC3C9", points: [[5.01, 3.72], [-27.99, 24.72], [-34.01, 15.28], [-32.55, 11.5], [-30.34, 12.94], [-28.88, 9.17], [-26.67, 10.61], [-25.21, 6.83], [-23.01, 8.28], [-21.55, 4.5], [-19.34, 5.94], [-17.88, 2.17], [-15.67, 3.61], [-14.21, -0.17], [-12.01, 1.28], [-10.55, -2.5], [-8.34, -1.06], [-6.88, -4.83], [-4.67, -3.39], [-3.21, -7.17], [-1.01, -5.72]] },
-    { type: "plate", on: "body", z: -12.5, color: "#80868F", line: "none", points: [[3.49, 2.79], [-28.19, 22.95], [-28.57, 22.36], [3.11, 2.2]] },
-    { type: "shape", on: "body", color: "#A86A3A", balls: [[3.32, -1.84, -12.5, 3.6], [11.36, -8.14, -12.5, 3.6]] },
-  ],
-};
-const outfits = new Map([["carpenter", CARPENTER]]);
-
-// Characters that the user has added go by "+" and their id, so that they never clash with the app's own.
+// The characters that the user has added, in the form that character.js makes of a file. They go by "+" and their id.
+const outfits = new Map();
 export const nameOf = (character) => `+${character.id}`;
 export function setCharacters(list) {
-  for (const name of [...outfits.keys()]) if (name.startsWith("+")) outfits.delete(name);
+  outfits.clear();
   for (const character of list) outfits.set(nameOf(character), character);
 }
 export const outfitOf = (name) => outfits.get(name);

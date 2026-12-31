@@ -71,6 +71,11 @@ impl Settings {
             check_colour(&mut look.fur);
             check_colour(&mut look.skin);
         }
+        // The app once came with outfits of its own; those of the user begin with "+".
+        if !self.outfit.is_empty() && !self.outfit.starts_with('+') {
+            self.outfit.clear();
+            Look { coat: self.coat, fur: self.fur, skin: self.skin } = self.plain.clone();
+        }
         self.saved.retain(|look| !look.fur.is_empty() || !look.skin.is_empty());
         self.saved.truncate(MOST_SAVED);
         self
@@ -139,11 +144,18 @@ mod tests {
     fn keeps_outfit_and_former_colours() {
         let old = serde_json::from_str::<Settings>("{}").unwrap().checked();
         assert_eq!(old.outfit, "");
-        let text = r##"{"outfit": "carpenter", "plain": {"coat": "night", "fur": "#112233", "skin": "x"}}"##;
+        let text = r##"{"outfit": "+wizard", "plain": {"coat": "night", "fur": "#112233", "skin": "x"}}"##;
         let s = serde_json::from_str::<Settings>(text).unwrap().checked();
         let again = serde_json::from_str::<Settings>(&serde_json::to_string(&s).unwrap()).unwrap().checked();
-        assert_eq!(again.outfit, "carpenter");
+        assert_eq!(again.outfit, "+wizard");
         assert_eq!((again.plain.coat.as_str(), again.plain.fur.as_str(), again.plain.skin.as_str()), ("night", "#112233", ""));
+    }
+
+    #[test]
+    fn takes_off_outfits_that_are_gone() {
+        let text = r##"{"coat": "classic", "fur": "#445566", "outfit": "old", "plain": {"coat": "night", "fur": "#112233", "skin": ""}}"##;
+        let s = serde_json::from_str::<Settings>(text).unwrap().checked();
+        assert_eq!((s.outfit.as_str(), s.coat.as_str(), s.fur.as_str()), ("", "night", "#112233"));
     }
 
     #[test]
