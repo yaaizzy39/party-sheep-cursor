@@ -3,10 +3,13 @@ import {
   TAU, vec, times, add, sub, dot, cross, len, unit, clamp, mix, between, smooth, curve,
   project, facing, turned, along,
 } from "./space.js";
-import { INK, borders, chain, hull, ink, oval, surface, trace, within } from "./paint.js";
+import { INK, borders, chain, hull, ink, oval, surface, trace, tube, within } from "./paint.js";
 import { dress, topOf } from "./outfits.js";
 
 const SIDES = [1, -1],
+  // An arm may sink into the head by this much and still lie over it: usually, and when it is raised before the
+  // face on the far side or the near side.
+  SINK = { usual: 3, far: -40, near: 60 },
   ARM = 25,
   LEG = 17,
   // Everything on the head is in the head's own space, around a point between the wool and the face.
@@ -269,15 +272,64 @@ function paint(g, t, p, f, coat, minW, worn) {
         (ahead > -0.1 && dot(from, t.headAxes[2]) > 9 && dot(from, t.headAxes[1]) > -20.5 && len(from) < 38) ||
         // Raised goes by the body too: a head that looks up does not lift arms that trail behind.
         (Math.min(dot(from, t.headAxes[1]), dot(from, t.axes[1])) > -12 && depth(hand) > headDepth + 8);
-    reach.push(over ? 1e3 : Math.min(depth(list[4].p), headDepth - 0.5));
+    // The head comes later, unless the body lies over it. Where the arm is nearer than the head, it is painted once more.
+    reach.push(over && items[1].at < middle ? 1e3 : Math.min(depth(list[4].p), headDepth - 0.5));
     // Without sleeves an arm ends at the edge of the clothes, so it keeps its line there.
-    items.push({ at: reach.at(-1), draw: () => (edged(list, !worn?.armholes), worn?.arm(g, list)) });
+    const limb = () => (edged(list, !worn?.armholes), worn?.arm(g, list)),
+      // In sleeves an arm beside the body is parted from it point by point, so that no shoulder jumps out as it turns.
+      beside = worn?.sleeved && items[1].at > middle + 0.02;
+    items.push(beside ? { at: Math.max(reach.at(-1), middle + 0.01), draw: () => worn.beside(g, list, limb) } : { at: reach.at(-1), draw: () => (limb(), worn?.overArm(g, list)) });
+    if (items[1].at >= middle) items.push({ at: 1e3 + depth(hand) / 1e3, draw: () => beforeHead(list, limb) });
   }
 
   if (worn) for (const { at, draw } of worn.layers(items[1].at, middle)) items.push({ at, draw: () => draw(g) });
 
   // Under the hands and over the feet.
   if (p.keyboard.show > 0.05) items.push({ at: Math.min(...reach) - 0.01, draw: () => drawBoard(g, t, p, coat) });
+
+  // Paints the arm over the head, but only where it is nearer. It is settled point by point like the parts of
+  // the head, so that an arm that swings past the face never jumps from one side of it to the other.
+  let headParts, bodyDepth;
+  function beforeHead(list, limb) {
+    const wide = worn?.sleeved ? 1.5 : 0.3,
+      whole = tube(list, list.length - 1, wide),
+      box = around(whole),
+      [x0, y0, x1, y1] = headParts.box;
+    if (box[0] > x1 || box[2] < x0 || box[1] > y1 || box[3] < y0) return;
+    bodyDepth ||= worn?.bodyDepth || surface(trunk, 0.4);
+    const own = surface(whole),
+      { depths } = headParts,
+      [shoulder, hand] = [list[0].p, list.at(-1).p],
+      // Raised arms bend right through the head. The one on the near side belongs before it, the one on the far side
+      // behind it. All of this comes on little by little, so that nothing jumps.
+      // A hand that stays low beside the face, as in typing, is not raised: there the chin hides the shoulder.
+      // Right before the face, as when it rubs its eyes, less height will do.
+      [middleOf, tip] = [project(t.head), project(hand)],
+      raised = smooth(middleOf.y - tip.y + 8 * (1 - smooth(Math.abs(tip.x - middleOf.x), 8, 18)), -7, 3),
+      nearSide = smooth(2 * depth(shoulder) - depth(f.arms[0].list[0].p) - depth(f.arms[1].list[0].p), -6, -2),
+      inFront = smooth(depth(hand) - headDepth, 0, 10),
+      sink = mix(SINK.usual, mix(SINK.far, SINK.near, nearSide), raised * inFront),
+      onHead = (x, y) => depths.some((depth) => depth.inside(x, y, 0.5)),
+      over = worn?.overShoulder(list),
+      seen = borders(
+        (x, y) => {
+          if (!onHead(x, y)) return -1;
+          const near = Math.max(...depths.map((depth) => depth(x, y))),
+            collar = over && over(x, y);
+          if (collar && collar.depth > near) return collar.nearer;
+          return Math.min(own(x, y) + sink - near, own(x, y) + Math.max(0, sink - SINK.usual) - bodyDepth(x, y));
+        },
+        [Math.max(box[0], x0), Math.max(box[1], y0), Math.min(box[2], x1), Math.min(box[3], y1)],
+        1.2,
+      );
+    within(g, seen, limb);
+  }
+  // The part of the picture that a group of shapes takes up.
+  function around(list) {
+    const points = list.flatMap((e) => oval(e, 3)),
+      [xs, ys] = [0, 1].map((k) => points.map((q) => q[k]));
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  }
 
   function drawEar(shapes) {
     const [, , n] = shapes[3].axes,
@@ -306,14 +358,9 @@ function paint(g, t, p, f, coat, minW, worn) {
       skin = surface([...face, ...f.eyes], 0.3),
       fleece = surface(wool),
       flaps = f.ears.map((shapes) => surface(shapes, 0.3)),
-      // The part of the picture that a group of shapes takes up.
-      around = (list) => {
-        const points = list.flatMap((e) => oval(e, 3)),
-          [xs, ys] = [0, 1].map((k) => points.map((q) => q[k]));
-        return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-      },
       faceBox = around([...face, ...f.eyes]),
       box = around(wool);
+    headParts = { depths: [skin, fleece, ...flaps, ...(worn?.headDepths() || [])], box: around([...face, ...f.eyes, ...wool, ...f.ears.flat()]) };
     // An eye that looks away only shows where it bulges out beyond the face.
     eyes(f.eyes.filter((e) => !ahead(e)));
     chain(g, coat.edge, face, 0.3);

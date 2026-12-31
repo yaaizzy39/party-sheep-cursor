@@ -25,9 +25,9 @@ test("takes over nothing that it does not know", () => {
 test("turns down what cannot be drawn", () => {
   for (const wrong of [
     { format: "x" }, { version: 2 }, { id: "../up" }, { id: "" }, { name: " " }, { name: "あ".repeat(21) },
-    { parts: null }, { parts: [null] }, { parts: [{ type: "constructor" }] }, { parts: Array(25).fill(ball) },
+    { parts: null }, { parts: [null] }, { parts: [{ type: "constructor" }] }, { parts: Array(41).fill(ball) },
     { colors: { fur: "red" } }, { colors: { fur: "#11223344" } }, { colors: { ear: "url(x)" } },
-    { parts: [{ ...ball, on: "sky" }] }, { parts: [{ ...ball, balls: [[0, 0, 0, 1e9]] }] }, { parts: [{ ...ball, balls: [[0, 0, null, 5]] }] },
+    { parts: [{ ...ball, on: "sky" }] }, { parts: [{ ...ball, on: "body", neck: 1 }] }, { parts: [{ ...ball, on: "head", neck: true }] }, { parts: [{ ...ball, balls: [[0, 0, 0, 1e9]] }] }, { parts: [{ ...ball, balls: [[0, 0, null, 5]] }] },
     { parts: Array(6).fill({ ...ball, balls: Array(24).fill([0, 0, 0, 5]) }) },
     { parts: [{ type: "glasses", frame: "#112233" }, { type: "glasses", frame: "#112233" }] },
     { parts: [{ type: "plate", on: "body", z: 1, color: "#112233", points: [[0, 0], [1, 1]] }] },

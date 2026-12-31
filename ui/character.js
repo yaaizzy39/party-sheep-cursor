@@ -3,7 +3,7 @@
 const FORMAT = "party-sheep-character",
   VERSION = 1,
   FAR = 60, // from the middle of the head or the body, in the sheep's units
-  MOST = { text: 64 * 1024, parts: 24, balls: 24, allBalls: 120, points: 64 };
+  MOST = { text: 64 * 1024, parts: 40, balls: 24, allBalls: 120, points: 64 };
 
 const isObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 function check(fine, what) {
@@ -42,6 +42,12 @@ const pair = (value, where) => {
     return { color: colour(color, `${where}.color`), line: colour(line, `${where}.line`, "#151216") };
   },
   place = (on, where) => choice(on, `${where}.on`, ["head", "body"]),
+  // Whether it goes round the neck.
+  neck = ({ on, neck = false }, where) => {
+    check(typeof neck === "boolean", `${where}.neck は true か false にしてください`);
+    check(!neck || on === "body", `${where}.neck は on が "body" の部品だけに使えます`);
+    return neck;
+  },
   edge = (line, where) => (line === "none" ? line : colour(line, `${where}.line`, "") || undefined);
 
 const PARTS = {
@@ -49,7 +55,8 @@ const PARTS = {
     ...pair(part, where),
     hem: choice(part.hem ?? "plain", `${where}.hem`, ["plain", "ragged"]),
     length: number(part.length ?? 0, `${where}.length`, -4, 8),
-    sleeves: choice(part.sleeves ?? "none", `${where}.sleeves`, ["none", "long"]),
+    sleeves: choice(part.sleeves ?? "none", `${where}.sleeves`, ["none", "short", "long"]),
+    cuff: part.cuff && pair(part.cuff, `${where}.cuff`),
     belt: part.belt && pair(part.belt, `${where}.belt`),
     buckle: part.buckle && pair(part.buckle, `${where}.buckle`),
   }),
@@ -62,6 +69,7 @@ const PARTS = {
   shape: (part, where) => ({
     type: "shape",
     on: place(part.on, where),
+    neck: neck(part, where),
     color: colour(part.color, `${where}.color`),
     line: edge(part.line, where),
     balls: list(part.balls, `${where}.balls`, 1, MOST.balls).map((ball, i) => {

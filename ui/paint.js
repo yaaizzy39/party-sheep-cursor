@@ -1,5 +1,5 @@
 // Tools for painting solid shapes, given as lists of balls {p, r} or ellipsoids {p, r: [rx, ry, rz], axes}.
-import { TAU, project, times, vec } from "./space.js";
+import { TAU, between, mix, project, times, vec } from "./space.js";
 
 // Thickness of the dark line round the wool.
 export const INK = 1.25;
@@ -71,6 +71,14 @@ export const oval = (e, grow = 0) => {
       colour,
       list.map((e) => oval(e, grow)),
     );
+
+// A limb filled up with balls, up to so far along it and so much wider, for telling how near it is.
+export const tube = (list, to, wide) =>
+  Array.from({ length: 8 * to + 1 }, (_, i) => {
+    const [a, b] = [list[Math.floor(i / 8)], list[Math.ceil(i / 8)]],
+      k = (i % 8) / 8;
+    return { p: between(a.p, b.p, k), r: mix(a.r, b.r, k) + wide };
+  });
 
 // How near the surface of a group of ellipsoids is at a point of the picture. Beside the group the value
 // drops steeply, so that two groups can be compared everywhere. `inside(x, y, grow)` tells whether one is there.

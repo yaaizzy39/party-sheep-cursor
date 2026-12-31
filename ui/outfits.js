@@ -1,5 +1,5 @@
 // What the sheep can put on. Clothes are solid shapes on the body and the head, so they go along with every move.
-import { INK, borders, chain, hull, ink, oval, surface, trace, within } from "./paint.js";
+import { INK, borders, chain, hull, ink, oval, surface, trace, tube, within } from "./paint.js";
 import { TAU, add, along, between, facing, len, mix, project, sub, times, vec } from "./space.js";
 
 // The outfits that come with the app, in the form that character.js makes of a file.
@@ -60,6 +60,7 @@ export function dress(name, b, coat) {
   const outfit = outfitOf(name);
   if (!outfit) return null;
   const { tunic, glasses, pieces } = outfit,
+    sleeved = !!tunic?.sleeves && tunic.sleeves !== "none",
     { side, up, front } = b,
     at = (from, x, y, z) => add(add(add(from, side, x), up, y), front, z),
     flat = (q) => {
@@ -112,6 +113,53 @@ export function dress(name, b, coat) {
     if (tunic.buckle) drawBuckle(g);
   }
 
+  // Short sleeves are tubes round the upper arm, up to so far along it. The cuff looks out from under the sleeve.
+  const shortSleeve = (list) => [
+    ...(tunic.cuff ? [{ ...tunic.cuff, list: tube(list, 3.5, 0.9) }] : []),
+    { color: tunic.color, line: tunic.line, list: tube(list, tunic.cuff ? 2.75 : 3.25, 1.5) },
+  ];
+  // Draws the lines where `seen(x, y)` holds, but no scraps: those would only look like dirt.
+  function seam(g, lines, colour, seen) {
+    for (const line of lines) {
+      const n = line.length,
+        on = line.map((a, i) => seen((a[0] + line[(i + 1) % n][0]) / 2, (a[1] + line[(i + 1) % n][1]) / 2)),
+        start = on.indexOf(false) + 1;
+      Object.assign(g, { strokeStyle: colour, lineWidth: 0.9, lineCap: "round", lineJoin: "round" });
+      for (let i = 0; i < n; i++) {
+        const run = [line[(start + i) % n]];
+        let size = 0;
+        for (; i < n && on[(start + i) % n]; i++) {
+          const [a, c] = [run.at(-1), line[(start + i + 1) % n]];
+          size += Math.hypot(c[0] - a[0], c[1] - a[1]);
+          run.push(c);
+        }
+        if (size < 5) continue;
+        g.beginPath();
+        run.forEach((q, k) => (k ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])));
+        g.stroke();
+      }
+    }
+  }
+  // What is nearer is settled point by point, so that nothing jumps as an arm swings or the sheep turns.
+  function drawShortSleeve(g, arm) {
+    const tubes = shortSleeve(arm),
+      shoulder = arm.slice(0, 2),
+      root = surface(tube(arm, 1, 2)),
+      depths = [tube(arm, arm.length - 1, 0), ...tubes.map(({ list }) => list)].map((list) => surface(list));
+    tubes.forEach(({ list, color, line }, i) => {
+      const own = depths[i + 1],
+        rest = depths.filter((depth) => depth !== own),
+        seen = borders((x, y) => own(x, y) - Math.max(...rest.map((depth) => depth(x, y))), around(list.flatMap((e) => oval(e, 3))), 1.2);
+      within(g, seen, () => {
+        chain(g, line, list, 0.35);
+        chain(g, color, list, -0.35);
+        if (color === tunic.color) chain(g, color, shoulder, 2);
+      });
+      // The shoulder runs into the tunic without a line, unless the arm itself is in front of it.
+      seam(g, seen, line, (x, y) => own.inside(x, y, 0.3) && (!root.inside(x, y) || depths[0].inside(x, y, 0.6)));
+    });
+  }
+
   // ---- Glasses ----
 
   const size = LENS.r * (glasses?.size || 1),
@@ -161,7 +209,7 @@ export function dress(name, b, coat) {
         put = head ? b.onHead : (x, y, z) => at(middle, x, y, z),
         axes = head ? b.headAxes : b.axes,
         line = piece.line || coat.line;
-      return { head, line, color: piece.color, ...(piece.type === "plate" ? plate(piece, put, axes) : solid(piece, put, axes)) };
+      return { head, neck: piece.neck, line, color: piece.color, ...(piece.type === "plate" ? plate(piece, put, axes) : solid(piece, put, axes)) };
     }),
     draw = (g, { line, color, paint }) => {
       if (line !== "none") paint(g, line, INK);
@@ -170,7 +218,9 @@ export function dress(name, b, coat) {
     onHead = placed.filter(({ head }) => head),
     // Of what is on the body, only one half is on the side that is seen.
     facesUs = facing(front) >= 0,
-    [near, far] = [facesUs, !facesUs].map((ahead) => placed.filter((piece) => !piece.head && piece.ahead === ahead));
+    [near, far] = [facesUs, !facesUs].map((ahead) => placed.filter((piece) => !piece.head && !piece.neck && piece.ahead === ahead)),
+    // What goes round the neck is parted piece by piece instead, as it is seen from every side.
+    [necklace, nape] = [true, false].map((seen) => placed.filter((piece) => piece.neck && piece.outward >= 0 === seen));
 
   // A row of balls with everything between them.
   function solid({ balls }, put, axes) {
@@ -178,15 +228,17 @@ export function dress(name, b, coat) {
     return {
       solid: true,
       ahead: balls.reduce((sum, [, , z]) => sum + z, 0) >= 0,
+      // How far it lies on our side of the middle of the body.
+      outward: balls.reduce((sum, [x, , z]) => sum + facing(add(times(side, x), front, z)), 0),
       paint: (g, colour, grow) => chain(g, colour, list, grow),
       points: () => list.flatMap((e) => oval(e, 3)),
       // Depths are only known for balls, so the gaps are filled with more of them.
-      depth: () => surface(list.flatMap((e, i) => {
+      depth: (grow = 0.3) => surface(list.flatMap((e, i) => {
         const next = list[i + 1];
         if (!next) return [e];
         const n = Math.min(8, Math.ceil((2 * len(sub(next.p, e.p))) / Math.max(1.5, Math.min(...e.r, ...next.r))));
         return Array.from({ length: Math.max(1, n) }, (_, k) => ({ p: between(e.p, next.p, k / n || 0), r: e.r.map((r, j) => mix(r, next.r[j], k / n || 0)), axes }));
-      }), 0.3),
+      }), grow),
     };
   }
   // A flat piece that faces forwards.
@@ -215,10 +267,62 @@ export function dress(name, b, coat) {
   function drawBody(g) {
     if (tunic) drawTunic(g);
     if (facesUs) for (const piece of near) draw(g, piece);
+    for (const piece of necklace) draw(g, piece);
+  }
+
+  // The body in its clothes, as far as arms may be behind it.
+  let bodyDepth;
+  function depthOfBody() {
+    const rings = [...skirt, ...top],
+      filled = rings.flatMap((e, i) => {
+        const next = rings[i + 1] || e,
+          n = Math.ceil(len(sub(next.p, e.p)) / 0.8) || 1;
+        return Array.from({ length: n }, (_, k) => ({ p: between(e.p, next.p, k / n), r: [mix(e.r[0], next.r[0], k / n), 1.5, mix(e.r[2], next.r[2], k / n)], axes: e.axes }));
+      }),
+      all = [surface(filled), ...[...near, ...necklace].filter((piece) => piece.solid).map((piece) => piece.depth())];
+    return Object.assign((x, y) => Math.max(...all.map((depth) => depth(x, y))), { inside: (x, y, more) => all.some((depth) => depth.inside(x, y, more)) });
+  }
+  // What is worn over the tunic, like a collar, also lies over the shoulders. Only the arm from the elbow on may
+  // come before it. Bare shoulders only go under what is round the neck. Gives how much nearer the arm is there, and nothing where there is no such thing.
+  let overTunic;
+  function overShoulder(arm) {
+    overTunic ||= [...(facesUs && sleeved ? near : []), ...necklace].filter((piece) => piece.solid).map((piece) => piece.depth(piece.line === "none" ? 0 : 0.8 * INK));
+    const lower = surface(tube(arm.slice(4), arm.length - 5, 0.9));
+    return (x, y) => {
+      const depths = overTunic.filter((depth) => depth.inside(x, y)).map((depth) => depth(x, y));
+      return depths.length ? { nearer: lower(x, y) - Math.max(...depths), depth: Math.max(...depths) } : null;
+    };
+  }
+  // Paints what is round the neck once more, over the shoulder of an arm that is painted already.
+  function overArm(g, arm) {
+    if (!necklace.length) return;
+    const whole = tube(arm, arm.length - 1, 1),
+      own = surface(whole),
+      over = overShoulder(arm),
+      seen = borders((x, y) => (own.inside(x, y) ? -(over(x, y)?.nearer ?? 1) : -1), around(whole.flatMap((e) => oval(e, 3))), 1.2);
+    within(g, seen, () => necklace.forEach((piece) => draw(g, piece)));
+  }
+  // Paints an arm only where it is nearer than the body.
+  function beside(g, arm, paint) {
+    bodyDepth ||= depthOfBody();
+    const whole = tube(arm, arm.length - 1, 1.5),
+      own = surface(whole),
+      root = surface(tube(arm, 1, 2)),
+      over = overShoulder(arm),
+      seen = borders((x, y) => over(x, y)?.nearer ?? own(x, y) - bodyDepth(x, y), around(whole.flatMap((e) => oval(e, 3))), 1.2);
+    within(g, seen, paint);
+    seam(g, seen, tunic.line, (x, y) => own.inside(x, y, -0.6) && bodyDepth.inside(x, y, -0.3) && !root.inside(x, y));
   }
 
   return {
     coat: outfit.coat,
+    sleeved,
+    beside,
+    overArm,
+    overShoulder,
+    // How near the clothes on the body are, and the things on the head.
+    bodyDepth: tunic && ((x, y) => (bodyDepth ||= depthOfBody())(x, y)),
+    headDepths: () => onHead.filter((piece) => piece.solid).map((piece) => piece.depth()),
     // Arms have a line of their own where they come out of a tunic.
     armholes: !!tunic,
     // What the clothes add to the outline of the figure.
@@ -226,12 +330,14 @@ export function dress(name, b, coat) {
       for (const { paint } of placed) paint(g, colour, width);
       if (tunic) chain(g, colour, [...skirt, ...top], width);
       if (tunic?.sleeves === "long") for (const { list } of b.arms) chain(g, colour, list.slice(0, 6), width + 0.9);
+      if (tunic?.sleeves === "short") for (const arm of b.arms) for (const { list } of shortSleeve(arm.list)) chain(g, colour, list, width);
       for (const rag of rags) area(g, rag, colour, colour, width);
       wire(g, frames, colour, FRAME + 2 * width);
     },
     body: drawBody,
-    // A long sleeve leaves only the hand free, and runs into the tunic without a line.
+    // Sleeves go over an arm that is painted already. A long one leaves only the hand free, and runs into the tunic without a line.
     arm(g, list) {
+      if (tunic?.sleeves === "short") drawShortSleeve(g, list);
       if (tunic?.sleeves !== "long") return;
       const sleeve = list.slice(0, 6);
       chain(g, tunic.line, sleeve, 0.9);
@@ -246,7 +352,7 @@ export function dress(name, b, coat) {
     },
     // Things on the side turned away are behind everything. Those on a back that is seen may only be covered by the head.
     layers: (head, middle) => [
-      { at: -1e3, draw: (g) => far.forEach((piece) => draw(g, piece)) },
+      { at: -1e3, draw: (g) => [...far, ...nape].forEach((piece) => draw(g, piece)) },
       { at: head > middle ? head - 0.01 : 1e2, draw: (g) => facesUs || near.forEach((piece) => draw(g, piece)) },
     ],
     // `head(x, y)` is how near the head is at a point of the picture.
