@@ -4,13 +4,40 @@ import { COATS, coatOf } from "./coats.js";
 import { Effects } from "./effects.js";
 import { MOVES, blend } from "./moves.js";
 import { drawSheep, landmarks } from "./sheep.js";
-import { LONGEST_TEXT, MOST_TIMERS, USUAL_TEXT, clockOf, inMinutes, leftUntil, nextTime } from "./timer.js";
+import "./timers.js";
 
 const { invoke } = window.__TAURI__.core,
   { listen } = window.__TAURI__.event,
   $ = (id) => document.getElementById(id),
   tell = (error) => ($("error").textContent = error ? `保存できませんでした: ${error}` : ""),
   settings = await invoke("get_settings");
+
+// ---- Tabs ----
+
+const TABS = ["sheep", "timers"];
+function showTab(name) {
+  for (const tab of TABS) {
+    const chosen = tab === name;
+    $(`tab-${tab}`).ariaSelected = String(chosen);
+    $(`tab-${tab}`).tabIndex = chosen ? 0 : -1;
+    $(tab).hidden = !chosen;
+  }
+  document.querySelector("main").scrollTop = 0;
+}
+for (const tab of TABS) {
+  $(`tab-${tab}`).addEventListener("click", () => showTab(tab));
+  $(`tab-${tab}`).addEventListener("keydown", ({ key }) => {
+    if (key !== "ArrowLeft" && key !== "ArrowRight") return;
+    const other = TABS.find((name) => name !== tab);
+    showTab(other);
+    $(`tab-${other}`).focus();
+  });
+}
+// No element has that name, or the page would scroll to it.
+showTab(location.hash === "#open-timers" ? "timers" : "sheep");
+await listen("tab", ({ payload }) => showTab(payload));
+
+// ---- Settings ----
 
 let saving;
 function save() {
@@ -164,79 +191,6 @@ $("hotkey").addEventListener("keydown", (event) => {
   setHotkey([...held, event.code].join("+"));
 });
 showHotkey((await invoke("hotkey_works")) ? undefined : "このキーは、ほかのアプリが使っているため効きません。別の組み合わせに変えてください。");
-
-// ---- Timers ----
-
-const TIMER_HINT = "時間になると、シープくんが吹き出しと音で知らせます。ポインターでシープくんの上を通ると、吹き出しが閉じます。";
-let timers = [];
-function noteTimer(wrong) {
-  $("timer-note").textContent = wrong || TIMER_HINT;
-  $("timer-note").classList.toggle("wrong", !!wrong);
-}
-function countDown() {
-  for (const { at, left } of timers) left.textContent = `${clockOf(at)}・${leftUntil(at)}`;
-}
-function listTimers(list) {
-  timers = list.map((timer) => ({ ...timer, left: document.createElement("small") }));
-  $("timers").replaceChildren(
-    ...timers.map(({ id, text, left }) => {
-      const row = document.createElement("li"),
-        what = document.createElement("span"),
-        words = text || USUAL_TEXT,
-        remove = Object.assign(document.createElement("button"), { type: "button", textContent: "取り消す", ariaLabel: `「${words}」を取り消す` });
-      what.append(words, left);
-      remove.addEventListener("click", () =>
-        invoke("remove_timer", { id }).then(
-          () => $("words").focus(),
-          (error) => {
-            console.error(error);
-            noteTimer("取り消しを保存できませんでした。");
-          },
-        ),
-      );
-      row.append(what, remove);
-      return row;
-    }),
-  );
-  $("set-timer").disabled = timers.length >= MOST_TIMERS;
-  countDown();
-}
-$("words").maxLength = LONGEST_TEXT;
-$("words").placeholder = `お知らせの言葉（空欄なら「${USUAL_TEXT}」）`;
-{
-  const soon = new Date(Date.now() + 3600000);
-  $("clock").value = `${String(soon.getHours()).padStart(2, "0")}:00`;
-}
-for (const [radio, field] of [
-  ["by-minutes", "minutes"],
-  ["by-clock", "clock"],
-])
-  for (const event of ["focus", "input"]) $(field).addEventListener(event, () => ($(radio).checked = true));
-$("timer").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const minutes = $("by-minutes").checked,
-    field = $(minutes ? "minutes" : "clock");
-  if (!field.value || !field.checkValidity()) {
-    noteTimer(minutes ? "1〜1440 の整数を入れてください。" : "時刻を入れてください。");
-    return field.focus();
-  }
-  try {
-    await invoke("add_timer", { at: minutes ? inMinutes(Number(field.value)) : nextTime(field.value), text: $("words").value });
-    $("words").value = "";
-    noteTimer();
-  } catch (error) {
-    console.error(error);
-    noteTimer("セットできませんでした。");
-  }
-});
-noteTimer();
-await listen("timers", ({ payload }) => listTimers(payload));
-await listen("show-timers", () => {
-  $("timer").scrollIntoView();
-  $("minutes").focus();
-});
-listTimers(await invoke("get_timers"));
-setInterval(countDown, 1000);
 
 // ---- The sheep on its stage ----
 

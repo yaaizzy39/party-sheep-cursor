@@ -103,9 +103,10 @@ fn get_timers(timers: State<Timers>) -> Vec<Timer> {
     timers.get()
 }
 
+/// Adds a timer or changes the one with its id.
 #[tauri::command]
-fn add_timer(app: AppHandle, timers: State<Timers>, at: u64, text: String) -> Result<(), String> {
-    timers.add(&app, at, &text)
+fn put_timer(app: AppHandle, timers: State<Timers>, timer: Timer) -> Result<(), String> {
+    timers.put(&app, timer)
 }
 
 #[tauri::command]
@@ -148,16 +149,20 @@ fn open_overlay(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-fn open_settings(app: &AppHandle) {
+/// Opens the settings page, on one of its tabs if that matters.
+fn open_settings(app: &AppHandle, tab: Option<&'static str>) {
     if let Some(window) = app.get_webview_window("settings") {
         let _ = window.unminimize();
         let _ = window.set_focus();
+        if let Some(tab) = tab {
+            let _ = app.emit_to("settings", "tab", tab);
+        }
         return;
     }
     // Windows cannot be made from within a menu's or tray's own event.
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let made = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
+        let made = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App(format!("settings.html#open-{}", tab.unwrap_or("sheep")).into()))
             .title("Party Sheep Cursor の設定")
             .inner_size(720.0, 640.0)
             .min_inner_size(560.0, 460.0)
@@ -215,12 +220,8 @@ fn make_tray(app: &AppHandle) -> tauri::Result<()> {
     .menu(&menu)
     .show_menu_on_left_click(false)
     .on_menu_event(|app, event| match event.id().as_ref() {
-        "settings" => open_settings(app),
-        "timer" => {
-            open_settings(app);
-            // A new page begins with the timers anyway.
-            let _ = app.emit_to("settings", "show-timers", ());
-        }
+        "settings" => open_settings(app, Some("sheep")),
+        "timer" => open_settings(app, Some("timers")),
         "quit" => app.exit(0),
         "hide" => toggle_sheep(app),
         name => {
@@ -229,7 +230,7 @@ fn make_tray(app: &AppHandle) -> tauri::Result<()> {
     })
     .on_tray_icon_event(|tray, event| {
         if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-            open_settings(tray.app_handle());
+            open_settings(tray.app_handle(), None);
         }
     })
     .build(app)?;
@@ -239,7 +240,7 @@ fn make_tray(app: &AppHandle) -> tauri::Result<()> {
 fn main() {
     tauri::Builder::default()
         // Starting it a second time opens the settings.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| open_settings(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| open_settings(app, None)))
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -250,7 +251,7 @@ fn main() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![tick, get_settings, set_settings, hotkey_works, set_hotkey, get_autostart, set_autostart, perform, get_timers, add_timer, remove_timer, watch_timers])
+        .invoke_handler(tauri::generate_handler![tick, get_settings, set_settings, hotkey_works, set_hotkey, get_autostart, set_autostart, perform, get_timers, put_timer, remove_timer, watch_timers])
         .setup(|app| {
             let app = app.handle();
             let store = Store::load(app);

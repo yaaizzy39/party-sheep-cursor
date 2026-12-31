@@ -1,15 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clockOf, inMinutes, leftUntil, nextTime, noticeOf } from "../ui/timer.js";
+import { clockOf, leftUntil, noticeOf, planOf } from "../ui/timer.js";
 
 const now = new Date(2026, 11, 31, 15, 30, 20).getTime(),
   at = (...when) => new Date(...when).getTime();
 
-test("finds the next time a clock shows", () => {
-  assert.equal(nextTime("15:31", now), at(2026, 11, 31, 15, 31));
-  assert.equal(nextTime("15:30", now), at(2027, 0, 1, 15, 30));
-  assert.equal(nextTime("00:05", now), at(2027, 0, 1, 0, 5));
-  assert.equal(inMinutes(5, now), now + 300000);
+test("puts the plan of a timer into words", () => {
+  const timer = { kind: "minutes", minutes: 5, clock: "09:00", repeat: false };
+  assert.equal(planOf(timer), "5 分後");
+  assert.equal(planOf({ ...timer, repeat: true }), "5 分ごと");
+  assert.equal(planOf({ ...timer, kind: "clock" }), "9:00");
+  assert.equal(planOf({ ...timer, kind: "clock", clock: "00:05", repeat: true }), "毎日 0:05");
 });
 test("puts times into words", () => {
   assert.equal(clockOf(at(2026, 11, 31, 16, 5), now), "16:05");

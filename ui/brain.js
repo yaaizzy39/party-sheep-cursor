@@ -151,9 +151,13 @@ export class Brain {
     this.going = false;
     this.play(name);
   }
-  // Something to tell the user. `what` is for whoever draws it.
-  tell(what) {
-    this.notices.push({ what, age: 0, seen: 0, rings: 0 });
+  // Something to tell the user. `what` is for whoever draws it. What comes from the same `id` takes the place
+  // of what is still waiting to be seen.
+  tell(what, { id = null, sound = true } = {}) {
+    const notice = { what, id, sound, age: 0, seen: 0, rings: 0 },
+      at = id === null ? -1 : this.notices.findIndex((other) => other.id === id);
+    if (at < 0) this.notices.push(notice);
+    else this.notices[at] = notice;
   }
   get notice() {
     return this.notices[0];
@@ -267,7 +271,7 @@ export class Brain {
     const { notice } = this;
     if (notice.rings < NOTICE.rings && notice.age >= notice.rings * NOTICE.every) {
       notice.rings++;
-      this.events.push("timer");
+      if (notice.sound) this.events.push("timer");
       // With its hands full it only shows the bubble.
       if (!input.down && !this.slapping) {
         this.going = false;

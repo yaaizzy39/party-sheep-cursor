@@ -548,3 +548,13 @@ test("comes down from the top of the screen for its bubble to fit", () => {
   run(b, 5, () => ({ y: 0, away: 100 }));
   assert.ok(b.y >= 183 && b.y > y, `${b.y}`);
 });
+test("keeps quiet for a timer without sound, and does not pile up what repeats", () => {
+  const b = settled();
+  b.tell("one", { id: 1, sound: false });
+  const { seen, events } = run(b, 12, () => ({ away: 100 }));
+  assert.ok(seen.has("tell"));
+  assert.equal(rings(events), 0);
+  b.tell("two", { id: 2 });
+  b.tell("one again", { id: 1, sound: false });
+  assert.deepEqual(b.notices.map((n) => n.what), ["one again", "two"]);
+});

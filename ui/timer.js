@@ -1,6 +1,7 @@
-// When a timer is due, and how that is put into words. Both the settings page and the sheep use it.
+// How a timer and its time are put into words. Both the settings page and the sheep use it.
+// When it is due is up to src-tauri/src/timers.rs.
 
-// Both are known to src-tauri/src/timers.rs too.
+// Both are known there too.
 export const MOST_TIMERS = 20,
   LONGEST_TEXT = 30,
   USUAL_TEXT = "時間だよ！";
@@ -8,18 +9,10 @@ export const MOST_TIMERS = 20,
 const MINUTE = 60000,
   two = (n) => String(n).padStart(2, "0");
 
-export const inMinutes = (minutes, now = Date.now()) => now + minutes * MINUTE;
-
-// The next time that a clock shows this, "15:30". What has passed today is meant for tomorrow.
-export function nextTime(clock, now = Date.now()) {
-  const [hours, minutes] = clock.split(":").map(Number),
-    at = new Date(now);
-  at.setHours(hours, minutes, 0, 0);
-  if (at.getTime() <= now) {
-    at.setDate(at.getDate() + 1);
-    at.setHours(hours, minutes, 0, 0);
-  }
-  return at.getTime();
+// "15:30", "毎日 15:30", "5 分後" or "5 分ごと".
+export function planOf({ kind, minutes, clock, repeat }) {
+  if (kind === "minutes") return `${minutes} 分${repeat ? "ごと" : "後"}`;
+  return (repeat ? "毎日 " : "") + clock.replace(/^0(?=\d:)/, "");
 }
 
 // "15:30", with the day if that is not today.

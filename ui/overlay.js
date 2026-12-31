@@ -33,7 +33,7 @@ await listen("shown", ({ payload }) => {
   // Who hides the sheep has seen what it had to tell.
   brain?.notices.shift();
 });
-await listen("timer", ({ payload }) => brain?.tell(noticeOf(payload)));
+await listen("timer", ({ payload }) => brain?.tell(noticeOf(payload), payload));
 sound.start();
 
 function draw() {

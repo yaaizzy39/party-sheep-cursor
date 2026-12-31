@@ -11,7 +11,8 @@
   .acts { position: absolute; inset: auto 16px 16px; display: flex; gap: 8px; }
   .acts button { flex: 1; font: inherit; font-weight: 700; padding: 8px 4px; color: var(--ink); background: #FFF; border: 0; border-radius: 10px; cursor: pointer; }
   .acts button:hover { background: #FFF3F7; }
-  main { padding: 24px 28px; overflow-y: auto; }
+  main { overflow-y: auto; }
+  .page { padding: 20px 28px 24px; }
   h1 { font-size: 19px; margin: 0 0 16px; }
   fieldset { border: 0; margin: 0 0 20px; padding: 0; }
   legend, .name { font-weight: 700; padding: 0; margin-bottom: 6px; display: block; }
@@ -47,22 +48,39 @@
   #actions legend { margin-bottom: 0; color: var(--soft); font-size: 12px; }
   #actions .check { padding: 5px 0; }
   .check input { flex: none; }
-  .timer .when { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 8px; }
-  .timer .when label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-  .timer [type=radio] { width: 16px; height: 16px; margin: 0; accent-color: var(--pink); }
-  .timer [type=number], .timer [type=time], .timer [type=text] { font: inherit; color: var(--ink); padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; }
-  .timer [type=number] { width: 72px; }
-  .timer .what { display: flex; gap: 8px; }
-  .timer [type=text] { flex: 1; min-width: 0; }
-  .timer ul { list-style: none; margin: 10px 0 0; padding: 0; }
-  .timer ul:empty { display: none; }
-  .timer li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
-  .timer li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .timer li small { display: block; color: var(--soft); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .timer button { flex: none; font: inherit; font-weight: 700; padding: 5px 14px; color: var(--pink); background: #FFF; border: 1px solid currentColor; border-radius: 8px; cursor: pointer; }
-  .timer button:disabled { color: var(--soft); border-color: var(--line); cursor: default; }
-  .timer p { margin: 6px 0 0; color: var(--soft); font-size: 12px; }
-  .timer p.wrong { color: #B3142E; }
+  header { position: sticky; top: 0; z-index: 1; padding: 20px 28px 0; background: #FFF; border-bottom: 1px solid var(--line); }
+  h1 { margin-bottom: 10px; }
+  [role=tablist] { display: flex; gap: 20px; }
+  [role=tab] { font: inherit; font-weight: 700; padding: 6px 2px; color: var(--soft); background: none; border: 0; border-bottom: 3px solid transparent; cursor: pointer; }
+  [role=tab][aria-selected=true] { color: var(--ink); border-color: var(--pink); }
+  [hidden] { display: none !important; }
+  #timer { margin-bottom: 24px; }
+  #timer .when { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 10px; }
+  #timer .when label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  #timer [type=radio], #timers-list [type=checkbox], #timer [type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--pink); }
+  #timer [type=number], #timer [type=time], #words { font: inherit; color: var(--ink); padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; }
+  #timer [type=number] { width: 72px; }
+  #words { width: 100%; margin-bottom: 10px; }
+  #timer .do { display: flex; gap: 8px; }
+  .plain { font: inherit; font-weight: 700; padding: 5px 14px; color: var(--pink); background: #FFF; border: 1px solid currentColor; border-radius: 8px; cursor: pointer; }
+  .plain:disabled { color: var(--soft); border-color: var(--line); cursor: default; }
+  .note { margin: 8px 0 0; color: var(--soft); font-size: 12px; }
+  .note.wrong { color: #B3142E; }
+  #timers-list { list-style: none; margin: 0; padding: 0; }
+  #timers-list li { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+  #timers-list .plan { font-size: 18px; font-weight: 700; line-height: 1.4; font-variant-numeric: tabular-nums; }
+  #timers-list .words { overflow-wrap: anywhere; }
+  #timers-list .off { color: var(--soft); }
+  #timers-list .more { grid-column: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--soft); }
+  #timers-list .next { flex: 1 0 150px; font-variant-numeric: tabular-nums; }
+  #timers-list .more label { display: flex; align-items: center; gap: 5px; color: var(--ink); cursor: pointer; }
+  #timers-list .more button { font: inherit; font-weight: 700; padding: 2px 0; color: var(--pink); background: none; border: 0; cursor: pointer; }
+  #timers-list .more button:hover { text-decoration: underline; }
+  #timers-list [role=switch] { appearance: none; position: relative; width: 44px; height: 26px; border-radius: 13px; background: #9A92A3; cursor: pointer; transition: background .15s; }
+  #timers-list [role=switch]::before { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #FFF; transition: translate .15s; }
+  #timers-list [role=switch]:checked { background: var(--pink); }
+  #timers-list [role=switch]:checked::before { translate: 18px; }
+  @media (prefers-reduced-motion: reduce) { #timers-list [role=switch], #timers-list [role=switch]::before { transition: none; } }
   #error { color: #B3142E; margin: 12px 0 0; }
   #error:empty { display: none; }
 </style>
@@ -71,16 +89,14 @@
   <div class="acts"><button data-do="twirl">パーティー！</button><button data-do="call">メェ〜</button></div>
 </div>
 <main>
-  <h1>Party Sheep Cursor</h1>
-  <form id="timer" novalidate><fieldset class="timer"><legend>タイマー</legend>
-    <div class="when">
-      <label><input type="radio" name="when" id="by-minutes" checked aria-label="何分後かで決める"><input type="number" id="minutes" min="1" max="1440" step="1" value="5" aria-label="何分後"> 分後</label>
-      <label><input type="radio" name="when" id="by-clock" aria-label="時刻で決める"><input type="time" id="clock" aria-label="時刻"> になったら</label>
+  <header>
+    <h1>Party Sheep Cursor</h1>
+    <div role="tablist" aria-label="設定の種類">
+      <button type="button" role="tab" id="tab-sheep" aria-controls="sheep">シープくん</button>
+      <button type="button" role="tab" id="tab-timers" aria-controls="timers">タイマー</button>
     </div>
-    <div class="what"><input type="text" id="words" aria-label="お知らせの言葉" autocomplete="off"><button id="set-timer">セット</button></div>
-    <p id="timer-note" role="status"></p>
-    <ul id="timers"></ul>
-  </fieldset></form>
+  </header>
+  <section class="page" role="tabpanel" id="sheep" aria-labelledby="tab-sheep">
   <fieldset><legend>色</legend><div class="coats" id="coats"></div>
     <div class="own">
       <label><input type="color" id="fur"><span><b>髪の毛</b><small id="fur-code"></small></span></label>
@@ -98,6 +114,27 @@
   </fieldset>
   <section id="actions"><h2>動作</h2></section>
   <p id="error" role="alert"></p>
+  </section>
+  <section class="page" role="tabpanel" id="timers" aria-labelledby="tab-timers" hidden>
+  <form id="timer" novalidate>
+    <h2 id="timer-title">新しいタイマー</h2>
+    <div class="when" role="radiogroup" aria-label="いつ知らせるか">
+      <label><input type="radio" name="kind" id="by-minutes" checked aria-label="何分後かで決める"><input type="number" id="minutes" min="1" max="1440" step="1" value="5" aria-label="何分後"> 分後</label>
+      <label><input type="radio" name="kind" id="by-clock" aria-label="時刻で決める"><input type="time" id="clock" aria-label="時刻"></label>
+    </div>
+    <div class="when" role="radiogroup" aria-label="何回知らせるか">
+      <label><input type="radio" name="repeat" id="once" checked>1 回だけ</label>
+      <label><input type="radio" name="repeat" id="repeat"><span>繰り返す（<span id="rhythm"></span>）</span></label>
+      <label><input type="checkbox" id="sound" checked>音を鳴らす</label>
+    </div>
+    <input type="text" id="words" aria-label="お知らせの言葉" autocomplete="off">
+    <div class="do"><button class="plain" id="set-timer">セット</button><button type="button" class="plain" id="no-edit" hidden>やめる</button></div>
+    <p class="note" id="timer-note" role="status"></p>
+  </form>
+  <h2>タイマーの一覧</h2>
+  <ul id="timers-list"></ul>
+  <p class="note" id="no-timers">まだありません。セットしたタイマーはここに残り、いつでもオン・オフできます。</p>
+  </section>
 </main>
 <script type="module" src="settings.js"></script>
 </html>
