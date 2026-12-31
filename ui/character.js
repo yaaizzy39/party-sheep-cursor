@@ -49,6 +49,7 @@ const PARTS = {
     ...pair(part, where),
     hem: choice(part.hem ?? "plain", `${where}.hem`, ["plain", "ragged"]),
     length: number(part.length ?? 0, `${where}.length`, -4, 8),
+    sleeves: choice(part.sleeves ?? "none", `${where}.sleeves`, ["none", "long"]),
     belt: part.belt && pair(part.belt, `${where}.belt`),
     buckle: part.buckle && pair(part.buckle, `${where}.buckle`),
   }),

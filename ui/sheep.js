@@ -271,7 +271,7 @@ function paint(g, t, p, f, coat, minW, worn) {
         (Math.min(dot(from, t.headAxes[1]), dot(from, t.axes[1])) > -12 && depth(hand) > headDepth + 8);
     reach.push(over ? 1e3 : Math.min(depth(list[4].p), headDepth - 0.5));
     // Without sleeves an arm ends at the edge of the clothes, so it keeps its line there.
-    items.push({ at: reach.at(-1), draw: () => edged(list, !worn?.armholes) });
+    items.push({ at: reach.at(-1), draw: () => (edged(list, !worn?.armholes), worn?.arm(g, list)) });
   }
 
   if (worn) for (const { at, draw } of worn.layers(items[1].at, middle)) items.push({ at, draw: () => draw(g) });
@@ -562,7 +562,7 @@ export function drawSheep(g, p, { coat, outfit, border = true, pixel = 1 }) {
   const t = solve(p),
     f = figure(t, p),
     parts = partsOf(f),
-    worn = dress(outfit, { ...bodyOf(t), chest: t.chest, pelvis: t.pelvis, onHead: (x, y, z) => onHead(t, x, y, z), headAxes: t.headAxes }, coat);
+    worn = dress(outfit, { ...bodyOf(t), chest: t.chest, pelvis: t.pelvis, onHead: (x, y, z) => onHead(t, x, y, z), headAxes: t.headAxes, arms: f.arms }, coat);
   if (worn) coat = { ...coat, ...worn.coat };
   g.save();
   for (const list of parts) chain(g, coat.line, list, INK);

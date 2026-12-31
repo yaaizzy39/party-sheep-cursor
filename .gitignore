@@ -1,3 +1,6 @@
 node_modules/
 src-tauri/target/
 src-tauri/gen/
+# Characters after other people's designs stay on this computer. Only the app's own example is published.
+*.sheep
+!/characters/wizard.sheep

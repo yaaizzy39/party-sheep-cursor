@@ -98,12 +98,13 @@ export function dress(name, b, coat) {
     for (const rag of rags) area(g, rag, tunic.color, tunic.line, 0.7);
     const layers = [
       () => {
-        cloth(g, skirt, tunic.color, tunic.line);
+        // Without a belt it is all of a piece.
+        cloth(g, tunic.belt ? skirt : [...skirt, ...top], tunic.color, tunic.line);
         // The rags go on from the skirt without a line.
         for (const rag of rags) if (rag.front) area(g, rag, tunic.color);
       },
       () => tunic.belt && cloth(g, belt, tunic.belt.color, tunic.belt.line),
-      () => cloth(g, top, tunic.color, tunic.line),
+      () => tunic.belt && cloth(g, top, tunic.color, tunic.line),
     ];
     // The nearer end of the body lies over the other one.
     if (facing(up) < 0) layers.reverse();
@@ -224,10 +225,19 @@ export function dress(name, b, coat) {
     rim(g, colour, width) {
       for (const { paint } of placed) paint(g, colour, width);
       if (tunic) chain(g, colour, [...skirt, ...top], width);
+      if (tunic?.sleeves === "long") for (const { list } of b.arms) chain(g, colour, list.slice(0, 6), width + 0.9);
       for (const rag of rags) area(g, rag, colour, colour, width);
       wire(g, frames, colour, FRAME + 2 * width);
     },
     body: drawBody,
+    // A long sleeve leaves only the hand free, and runs into the tunic without a line.
+    arm(g, list) {
+      if (tunic?.sleeves !== "long") return;
+      const sleeve = list.slice(0, 6);
+      chain(g, tunic.line, sleeve, 0.9);
+      chain(g, tunic.color, sleeve, 0.1);
+      chain(g, tunic.color, sleeve.slice(0, 2), 0.9);
+    },
     // The skirt also covers the top of a leg that is in front of the body.
     leg(g, list) {
       if (!tunic) return;
