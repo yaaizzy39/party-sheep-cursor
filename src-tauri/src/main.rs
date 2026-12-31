@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod caret;
 mod mouse;
 mod settings;
 mod timers;
@@ -55,7 +56,7 @@ fn set_settings(app: AppHandle, store: State<Store>, mut next: Settings) -> Resu
     // That one has to be free to be taken, see set_hotkey.
     next.hotkey = store.get().hotkey;
     let kept = store.set(&app, next)?;
-    mouse::want_keys(kept.allows("type"));
+    mouse::want_keys(kept.wants_keys());
     app.emit("settings", kept).map_err(|e| e.to_string())
 }
 
@@ -255,11 +256,12 @@ fn main() {
         .setup(|app| {
             let app = app.handle();
             let store = Store::load(app);
-            mouse::want_keys(store.get().allows("type"));
+            mouse::want_keys(store.get().wants_keys());
             let hotkey = store.get().hotkey;
             app.manage(store);
             app.manage(Timers::load(app));
             mouse::watch();
+            caret::watch();
             open_overlay(app)?;
             make_tray(app)?;
             if !hotkey.is_empty() {

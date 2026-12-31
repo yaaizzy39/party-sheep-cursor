@@ -44,6 +44,10 @@ impl Settings {
     pub fn allows(&self, action: &str) -> bool {
         !self.off.iter().any(|name| name == action)
     }
+    /// Whether the sheep does anything about typing.
+    pub fn wants_keys(&self) -> bool {
+        self.allows("type") || self.allows("dodge")
+    }
 }
 
 impl Default for Settings {

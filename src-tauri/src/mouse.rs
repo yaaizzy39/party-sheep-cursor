@@ -1,6 +1,7 @@
 //! Watches the mouse, and counts how often keys for text are pressed; which ones is never kept or passed on.
 //! Buttons, wheel and keys come as raw input to a window of our own that is never shown,
 //! so nothing stands between the mouse and other programs.
+use crate::{caret, caret::Caret};
 use serde::Serialize;
 use std::{
     ffi::c_void,
@@ -15,10 +16,11 @@ use std::{
 use windows::{
     core::{w, Result, PCWSTR},
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
-        Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST},
+        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, ScreenToClient, MONITORINFO, MONITOR_DEFAULTTONEAREST},
         System::{LibraryLoader::GetModuleHandleW, SystemInformation::GetTickCount},
         UI::{
+            HiDpi::GetDpiForWindow,
             Input::{
                 KeyboardAndMouse::{GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN},
                 GetRawInputData, RegisterRawInputDevices, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER,
@@ -35,11 +37,11 @@ static LEFT: AtomicU32 = AtomicU32::new(0);
 static RIGHT: AtomicU32 = AtomicU32::new(0);
 static MIDDLE: AtomicU32 = AtomicU32::new(0);
 static DOWN: AtomicBool = AtomicBool::new(false);
-// Whether the pointer was the one for text when the left button went down.
+// Whether the pointer was the one for text, or on the text of a console, when the left button went down.
 static TEXT: AtomicBool = AtomicBool::new(false);
 static WHEEL: AtomicI32 = AtomicI32::new(0);
 static KEYS: AtomicU32 = AtomicU32::new(0);
-// Whether the user wants the sheep to type along. If not, keys are not looked at.
+// Whether the user wants the sheep to type along or to keep off the text. If not, keys are not looked at.
 static KEYS_WANTED: AtomicBool = AtomicBool::new(false);
 // The key that is held, to leave out its repeats. 0 is none.
 static HELD: AtomicU32 = AtomicU32::new(0);
@@ -71,6 +73,8 @@ pub struct Mouse {
     wheel: f64,
     /// How many keys for text were pressed.
     keys: u32,
+    /// Where they write to, while keys are pressed and if the program tells.
+    caret: Option<Caret>,
     /// Seconds since the user last did anything, with any device.
     away: f64,
     /// A film, a game or a presentation has the whole screen.
@@ -150,7 +154,7 @@ fn note(flags: u32, data: i16) {
     let (first, second) = ((flags & RI_MOUSE_LEFT_BUTTON_DOWN, flags & RI_MOUSE_LEFT_BUTTON_UP), (flags & RI_MOUSE_RIGHT_BUTTON_DOWN, flags & RI_MOUSE_RIGHT_BUTTON_UP));
     let (left, right) = if swapped { (second, first) } else { (first, second) };
     if left.0 != 0 {
-        TEXT.store(pointer_is(&[IDC_IBEAM]), Relaxed);
+        TEXT.store(pointer_is(&[IDC_IBEAM]) || on_console(), Relaxed);
         LEFT.fetch_add(1, Relaxed);
         DOWN.store(true, Relaxed);
     }
@@ -251,6 +255,36 @@ fn pointer_is(shapes: &[PCWSTR]) -> bool {
     unsafe { GetCursorInfo(&mut cursor).is_ok() && shapes.iter().any(|&id| LoadCursorW(None, id).is_ok_and(|c| c == cursor.hCursor)) }
 }
 
+/// Whether the pointer is on the text of a console. Those select text too, but keep the arrow for a pointer.
+fn on_console() -> bool {
+    let mut at = POINT::default();
+    unsafe { GetCursorPos(&mut at).is_ok() && console_text_at(at) }
+}
+
+fn console_text_at(mut at: POINT) -> bool {
+    unsafe {
+        let window = GetAncestor(WindowFromPoint(at), GA_ROOT);
+        let mut name = [0; 64];
+        let length = GetClassNameW(window, &mut name) as usize;
+        let mut inside = RECT::default();
+        if GetClientRect(window, &mut inside).is_err() || !ScreenToClient(window, &mut at).as_bool() {
+            return false;
+        }
+        is_console_text(&String::from_utf16_lossy(&name[..length]), at, inside, GetDpiForWindow(window) as i32)
+    }
+}
+
+/// `inside` is the window without its frame, and `at` is relative to that.
+fn is_console_text(class: &str, at: POINT, inside: RECT, dpi: i32) -> bool {
+    // Windows Terminal draws its tabs and scroll bar by itself, so they are not part of the frame.
+    let (tabs, bar) = match class {
+        "ConsoleWindowClass" => (0, 0),
+        "CASCADIA_HOSTING_WINDOW_CLASS" => (40 * dpi / 96, 16 * dpi / 96),
+        _ => return false,
+    };
+    at.x >= 0 && at.x < inside.right - bar && at.y >= tabs && at.y < inside.bottom
+}
+
 /// What the mouse is doing now and has done since the last call.
 pub fn look() -> Mouse {
     let mut at = POINT::default();
@@ -260,6 +294,10 @@ pub fn look() -> Mouse {
         let _ = GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &mut screen);
     }
     let area = screen.rcMonitor;
+    let keys = KEYS.swap(0, Relaxed);
+    if keys > 0 {
+        caret::typed();
+    }
     Mouse {
         x: at.x,
         y: at.y,
@@ -269,7 +307,8 @@ pub fn look() -> Mouse {
         down: DOWN.load(Relaxed),
         text: TEXT.load(Relaxed),
         wheel: WHEEL.swap(0, Relaxed) as f64 / WHEEL_DELTA as f64,
-        keys: KEYS.swap(0, Relaxed),
+        keys,
+        caret: caret::place(),
         away: away(),
         fullscreen: fullscreen(),
         waiting: pointer_is(&[IDC_WAIT, IDC_APPSTARTING]),
@@ -289,5 +328,44 @@ mod tests {
             note_key(key, released);
         }
         assert_eq!(KEYS.swap(0, Relaxed), 3);
+    }
+
+    #[test]
+    fn knows_the_text_of_a_console_from_what_is_around_it() {
+        let inside = RECT { left: 0, top: 0, right: 1000, bottom: 600 };
+        let text = |class, x, y, dpi| is_console_text(class, POINT { x, y }, inside, dpi);
+        let (old, new) = ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS");
+        assert!(text(old, 5, 5, 96) && text(old, 995, 300, 96));
+        // Its title and its scroll bar.
+        assert!(!text(old, 5, -10, 96) && !text(old, 1005, 300, 96));
+        assert!(text(new, 5, 45, 96) && !text(new, 5, 35, 96) && !text(new, 990, 300, 96));
+        assert!(!text(new, 5, 45, 144) && text(new, 5, 65, 144));
+        assert!(!text("Notepad", 500, 300, 96));
+    }
+
+    /// Looks at the consoles that are open and not covered: cargo test -- --ignored --nocapture consoles
+    #[test]
+    #[ignore]
+    fn finds_the_text_of_open_consoles() {
+        use windows::Win32::UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+        unsafe {
+            let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            for class in [w!("ConsoleWindowClass"), w!("CASCADIA_HOSTING_WINDOW_CLASS")] {
+                let mut last = None;
+                while let Ok(window) = FindWindowExW(None, last, class, None) {
+                    last = Some(window);
+                    let mut frame = RECT::default();
+                    if !IsWindowVisible(window).as_bool() || GetWindowRect(window, &mut frame).is_err() {
+                        continue;
+                    }
+                    let [x, y] = [(frame.left + frame.right) / 2, (frame.top + frame.bottom) / 2];
+                    for (what, x, y) in [("top", x, frame.top + 15), ("text", x, y), ("bar", frame.right - 16, y)] {
+                        let at = POINT { x, y };
+                        let covered = GetAncestor(WindowFromPoint(at), GA_ROOT) != window;
+                        println!("{} {what}: text {}, covered {covered}", class.to_string().unwrap(), console_text_at(at));
+                    }
+                }
+            }
+        }
     }
 }

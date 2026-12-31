@@ -403,6 +403,33 @@ test("stays awake while typing, wakes up from it, and still follows and steps as
   run(b, 3, (t, i) => ({ ...tip, ...every(12)(t, i) }));
   assert.ok(Math.abs(b.x - tip.x) > 50);
 });
+test("keeps off the line that is being typed, stays there in a pause and comes back to the pointer", () => {
+  for (const [x, y] of [[900, 500], [900, 20], [900, 1060], [30, 500], [1700, 500], [10, 10]])
+    for (const down of [0, 40]) {
+      const b = settled(), name = JSON.stringify([x, y, down]);
+      run(b, 4, () => ({ x, y }));
+      const caret = (t) => ({ x: Math.min(1900, x + 60 * t), top: y - 10 + down, bottom: y + 10 + down });
+      run(b, 6, (t, i) => {
+        const at = caret(t);
+        if (t > 2 && !b.going) assert.ok(b.x - 42 >= at.x || b.x + 42 <= x || b.y <= at.top || b.y - 95 >= at.bottom, name);
+        return { x, y, caret: at, ...every(10)(t, i) };
+      });
+      assert.equal(b.move, "type", name);
+      const place = [b.x, b.y];
+      run(b, 5, () => ({ x, y }));
+      assert.deepEqual([b.x, b.y], place, name);
+      run(b, 4, () => ({ x: 900, y: 800 }));
+      assert.ok(Math.abs(b.x - 900) < 105 && Math.abs(b.y - 850) < 50, name);
+    }
+});
+test("does not mind typing elsewhere, and stays when dizzy or without a known place", () => {
+  for (const [lost, caret] of [[false, { x: 300, top: 200, bottom: 220 }], [false, null], [true, { x: 940, top: 490, bottom: 510 }]]) {
+    const b = settled(), place = [b.x, b.y];
+    b.lost = lost;
+    run(b, 3, (t, i) => ({ caret, ...every(10)(t, i) }));
+    assert.deepEqual([b.x, b.y], place);
+  }
+});
 test("does not do what is turned off", () => {
   const tries = {
     follow: ["run", 3, () => ({ x: 200 })],
@@ -417,6 +444,7 @@ test("does not do what is turned off", () => {
     tug: ["tug", 1, (t) => ({ x: 900 + 150 * t, down: true })],
     select: ["walk", 1, (t) => ({ x: 900 + 150 * t, down: true, text: true })],
     type: ["type", 2, every(10)],
+    dodge: ["walk", 2, (t, i) => ({ ...every(10)(t, i), caret: { x: 940, top: 490, bottom: 510 } })],
     sit: ["sit", 10, () => ({})],
     sleep: ["lieDown", 60, () => ({})],
     stroll: ["walk", 40, () => ({})],

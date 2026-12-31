@@ -8,6 +8,7 @@ const BESIDE = 58, // from the pointer to the sheep's feet, sideways
   BELOW = 50, // and downwards
   LEEWAY = 45, // how far the pointer may wander before the sheep follows
   BODY = { wide: 34, tall: 95 },
+  TALL = 104, // with some room over its head
   EARS = 42, // how far aside it still hides the pointer
   RUN_FROM = 190, // units per second
   SIT_AFTER = 7, // seconds without any input
@@ -30,6 +31,9 @@ const BESIDE = 58, // from the pointer to the sheep's feet, sideways
   TOW_UPRIGHT = { beside: 29, below: 27 },
   // While text is selected: how far it keeps from the lines, and a little more for where it goes.
   CLEAR = { gap: 30, spare: 12 },
+  // The same for the line that is being typed, and how much of that counts: before the first place of the caret
+  // that is known, after the caret, and after it when looking for a place to stay for longer.
+  LINE = { gap: 14, before: 60, after: 40, ahead: 240 },
   // What it has to tell stays for `least` seconds and until the pointer passes over the sheep, or until the user
   // has been there for `seen` seconds. It rings so many times, so many seconds apart.
   NOTICE = { least: 3, seen: 30, present: 5, rings: 3, every: 10 },
@@ -113,6 +117,9 @@ export class Brain {
     this.haul = null; // and how it walks along: speed, time in the cycle of steps, which way, how much,
     // and `upright`: how far the drag goes up or down and not sideways
     this.shy = null; // while text is selected: `to`: where it goes to be out of the way
+    this.wrote = -Infinity; // when a key for text was pressed last
+    this.line = null; // the line that is being typed: its `top` and `bottom`, from where and up to where (`x`)
+    this.dodge = null; // while it is out of the way of that: `to`: where it goes, `x`, `y`: where the pointer was
     this.last = null;
     this.shake = new Turns(70, 0.9);
     this.stroke = new Turns(9, 1.6);
@@ -172,7 +179,7 @@ export class Brain {
 
   // Where its feet may be, so that all of it is on the screen.
   room(area, unit) {
-    const above = 104 + (this.notice ? this.above : 0);
+    const above = TALL + (this.notice ? this.above : 0);
     return { left: area.left + 46 * unit, right: area.right - 46 * unit, top: area.top + above * unit, bottom: area.bottom - 8 * unit };
   }
   home(p, area, unit, beside = BESIDE) {
@@ -218,7 +225,7 @@ export class Brain {
 
   // input: { x, y, left, right, middle: presses since last time, down: left button held,
   //          text: that went down on text, wheel: notches,
-  //          keys: presses of keys for text since last time,
+  //          keys: presses of keys for text since last time, caret: { x, top, bottom } where they write to, if known,
   //          away: seconds since the user last did anything at all, fullscreen: some program has the whole screen,
   //          waiting: the system shows its waiting pointer, area: the screen the pointer is on }
   step(dt, input, unit) {
@@ -254,10 +261,12 @@ export class Brain {
       this.under = !this.stroll && (this.follows || -dy < 170) && -dy > (this.under ? leave : enter) && Math.abs(dx) < wide * -dy + (this.under ? 15 : 0);
     }
     this.feelings(input, over, unit, moved);
+    this.write(input, unit);
     this.hands(input, unit);
     this.wheel(wheel, dt);
     if (this.stroll) this.wander(input, dt, unit);
-    else if (this.shy) this.clear(input, dt, unit);
+    else if (this.shy) this.clear(this.shy, this.selection(input), input, dt, unit);
+    else if (this.dodge) this.clear(this.dodge, this.line && this.typed(unit), input, dt, unit);
     else {
       this.walk(input, over, dt, unit);
       this.rest(input);
@@ -291,6 +300,31 @@ export class Brain {
     this.typing = this.may("type") && (this.typing ? this.presses.length > 0 : length >= TYPING.keys);
     // Faster than the hands can go, some presses are left out.
     this.taps = this.typing ? Math.min(this.taps + count, 3) : 0;
+  }
+
+  // Follows the line that is being typed, and notices when the sheep hides it.
+  write(input, unit) {
+    const { caret } = input;
+    if (input.keys) this.wrote = this.now;
+    if (!this.may("dodge") || this.now - this.wrote > TYPING.last) this.line = null;
+    else if (caret) {
+      const { x, top, bottom } = caret,
+        same = this.line && Math.abs(top - this.line.top) < (bottom - top) / 2;
+      this.line = { x, top, bottom, from: Math.min(x - LINE.before * unit, same ? this.line.from : Infinity) };
+    }
+    if (this.dodge) {
+      // It stays there in a pause too, until the pointer is used again.
+      const { x, y } = this.dodge,
+        used = input.down || input.left || input.right || Math.hypot(input.x - x, input.y - y) > LEEWAY * unit;
+      if (!used && !this.lost && !this.stroll && this.may("dodge")) return;
+      this.dodge = null;
+      if (this.stroll) return;
+      this.going = false;
+      if (["walk", "run"].includes(this.move)) this.play("idle");
+    } else if (this.line && !this.lost && !this.stroll && !this.going && !this.busy && !this.rolling && !input.down && !this.slaps.length) {
+      const { near, gap } = this.typed(unit);
+      if (this.hides(this, near, gap * unit, unit)) this.dodge = { to: null, x: input.x, y: input.y };
+    }
   }
 
   // Shaking the pointer makes it dizzy, stroking the sheep makes it happy.
@@ -382,7 +416,7 @@ export class Brain {
   wheel(notches, dt) {
     const { roll } = this;
     roll.still += dt;
-    if (notches && this.may("roll") && !this.busy && this.move !== "tug" && !this.shy?.to) {
+    if (notches && this.may("roll") && !this.busy && this.move !== "tug" && !this.shy?.to && !this.dodge?.to) {
       if (!this.rolling) {
         roll.at = roll.to = 0;
         this.going = false;
@@ -465,39 +499,57 @@ export class Brain {
     this.yaw += turnBy(this.yaw, this.busy || this.rolling ? 0 : rest) * (1 - Math.exp(-dt * 8));
   }
 
-  // Keeps out of the way while text is selected, and otherwise waits where it is.
-  clear(input, dt, unit) {
-    const { shy, hold } = this,
-      room = this.room(input.area, unit),
-      [left, right] = [Math.min(hold.x, input.x), Math.max(hold.x, input.x)],
-      [top, bottom] = [Math.min(hold.y, input.y), Math.max(hold.y, input.y)],
-      gap = CLEAR.gap * unit,
-      [wide, tall] = [EARS * unit, 104 * unit],
-      hides = ({ x, y }) => x + wide > left - gap && x - wide < right + gap && y > top - gap && y - tall < bottom + gap;
-    if (hides(shy.to || this)) {
-      const far = gap + CLEAR.spare * unit,
-        x = clamp(this.x, left - BESIDE * unit, right + BESIDE * unit),
-        above = { x, y: top - far },
-        below = { x, y: bottom + far + tall },
-        before = { x: left - far - wide, y: this.y },
-        after = { x: right + far + wide, y: this.y },
-        // Best where the selection comes from, so that it need not move again.
-        sides = input.x < hold.x ? [after, before] : [before, after],
-        spots = (input.y < hold.y ? [below, ...sides, above] : [above, ...sides, below]).map((spot) => ({
+  // Whether it would cover some of a box, or come closer to that than `gap`, with its feet at a place.
+  hides({ x, y }, { left, top, right, bottom }, gap, unit) {
+    const [wide, tall] = [EARS * unit, TALL * unit];
+    return x + wide > left - gap && x - wide < right + gap && y > top - gap && y - tall < bottom + gap;
+  }
+  // What to keep clear of: `near` is what it must not hide, `wide` is what it better leaves free when it goes,
+  // and `order` is where it goes to, the best first.
+  selection({ x, y }) {
+    const { hold } = this,
+      box = { left: Math.min(hold.x, x), right: Math.max(hold.x, x), top: Math.min(hold.y, y), bottom: Math.max(hold.y, y) },
+      // Best where the selection comes from, so that it need not move again.
+      sides = x < hold.x ? ["after", "before"] : ["before", "after"];
+    return { near: box, wide: box, gap: CLEAR.gap, order: y < hold.y ? ["below", ...sides, "above"] : ["above", ...sides, "below"] };
+  }
+  typed(unit) {
+    const { x, from, top, bottom } = this.line,
+      upTo = (more) => ({ left: from, right: x + more * unit, top, bottom });
+    // The next lines come below, and so does the list of an input method.
+    return { near: upTo(LINE.after), wide: upTo(LINE.ahead), gap: LINE.gap, order: ["above", "after", "before", "below"] };
+  }
+  // Goes out of the way of that if need be, and otherwise waits where it is. `state.to` is where it goes.
+  clear(state, what, input, dt, unit) {
+    if (what && this.hides(state.to || this, what.near, what.gap * unit, unit)) {
+      const { near, wide, order } = what,
+        room = this.room(input.area, unit),
+        gap = what.gap * unit,
+        far = gap + CLEAR.spare * unit,
+        inside = (spot) => ({
           x: clamp(spot.x, room.left, Math.max(room.left, room.right)),
           y: clamp(spot.y, room.top, Math.max(room.top, room.bottom)),
-        }));
-      // If the selection fills the screen, at least not at the pointer.
-      shy.to = spots.find((spot) => !hides(spot)) || { x: 2 * input.x < room.left + room.right ? room.right : room.left, y: spots[1].y };
+        }),
+        x = clamp(this.x, wide.left - BESIDE * unit, wide.right + BESIDE * unit),
+        places = {
+          above: { x, y: wide.top - far },
+          below: { x, y: wide.bottom + far + TALL * unit },
+          before: { x: wide.left - far - EARS * unit, y: this.y },
+          after: { x: wide.right + far + EARS * unit, y: this.y },
+        },
+        spots = order.map((name) => inside(places[name])),
+        free = (box) => spots.find((spot) => !this.hides(spot, box, gap, unit));
+      // If there is no room anywhere, at least not at the pointer.
+      state.to = free(wide) || free(near) || { x: 2 * input.x < room.left + room.right ? room.right : room.left, y: inside(this).y };
       if (this.busy || this.rolling) this.play("idle");
     }
-    if (shy.to) {
-      const ex = shy.to.x - this.x,
-        ey = shy.to.y - this.y,
+    if (state.to) {
+      const ex = state.to.x - this.x,
+        ey = state.to.y - this.y,
         wish = clamp(Math.hypot(ex, ey) * 6, 160 * unit, 1500 * unit);
       this.going = !this.stride(ex, ey, wish, this.toward(input, unit).yaw, dt, unit);
       if (this.going) return;
-      shy.to = null;
+      state.to = null;
       this.play("idle");
     }
     this.speed = 0;
