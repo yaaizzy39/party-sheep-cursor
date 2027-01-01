@@ -77,7 +77,9 @@ function call() {
   const { last, line: typed, shy } = brain,
     unit = settings.size * devicePixelRatio,
     boxes = [{ left: last.x, right: last.x, top: last.y, bottom: last.y }];
+  // Where they found no place to go they stay pale in a pause too.
   if (typed) boxes.push(brain.typed(unit).near);
+  else if (line.aside) boxes.push(line.aside.what.near);
   if (shy && brain.hold) boxes.push(brain.selection(last).near);
   party.postMessage(line.behind.map((one) => ({ move: one.move, t: one.t, yaw: one.yaw, veiled: boxes.some((box) => brain.hides(one, box, 0, unit)) })));
 }

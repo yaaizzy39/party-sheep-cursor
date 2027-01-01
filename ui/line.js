@@ -27,6 +27,7 @@ export class Line {
     this.order = [0]; // who is painted over whom, the nearest first; 0 is the one that leads
     this.now = 0;
     this.did = []; // what the first one did of late
+    this.aside = null; // while they keep off the line that is being typed: `what`: that, `x`, `y`: where the pointer was
   }
   get going() {
     return this.behind.some((one) => one.going);
@@ -39,7 +40,12 @@ export class Line {
     this.watch(brain);
     while (this.behind.length > count) this.behind.pop();
     while (this.behind.length < count) this.behind.push(this.join(brain, area, unit));
-    this.behind.forEach((one, i) => this.follow(one, this.behind[i - 1] || brain, dt, unit));
+    this.heed(brain, unit);
+    this.behind.forEach((one, i) => {
+      const before = this.behind[i - 1] || brain;
+      if (this.aside) this.clear(one, before, brain, area, dt, unit);
+      else this.follow(one, before, dt, unit);
+    });
     this.behind.forEach((one, i) => this.stand(one, i, brain));
     this.sort(brain, unit);
   }
@@ -51,6 +57,58 @@ export class Line {
       fits = (x) => x >= area.left + edge && x <= area.right - edge,
       x = [brain.side, -brain.side].map((side) => last.x + side * GAP * unit).find(fits) ?? last.x;
     return { x, y: last.y, yaw: 0, speed: 0, going: false, move: "idle", t: 0, steps: 0, way: [] };
+  }
+
+  // Notices when one of them hides the line that is being typed. Like the first one, all then stay out of the way,
+  // in a pause too, until the pointer is used again.
+  heed(brain, unit) {
+    const { last } = brain;
+    if (this.aside && (brain.stroll || !brain.may("dodge") || brain.used(this.aside, last, unit))) {
+      this.aside = null;
+      for (const one of this.behind) Object.assign(one, { to: null, way: [] });
+    }
+    if (!brain.line || brain.stroll || last.down || !this.behind.length) return;
+    const what = brain.typed(unit);
+    if (this.aside) this.aside.what = what;
+    else if (brain.dodge || this.behind.some((one) => brain.hides(one, what.near, what.gap * unit, unit))) {
+      this.aside = { what, x: last.x, y: last.y };
+      for (const one of this.behind) one.way = [];
+    }
+  }
+  // Goes where it does not hide that line and is not on top of another, or stays if it is fine where it is.
+  clear(one, before, brain, area, dt, unit) {
+    const { what } = this.aside;
+    one.before = { x: before.x, y: before.y };
+    one.lead = 0;
+    if (brain.hides(one.to || one, what.near, what.gap * unit, unit)) one.to = this.spot(one, brain, area, unit);
+    const far = one.to ? Math.hypot(one.to.x - one.x, one.to.y - one.y) : 0;
+    if (far < 0.5 * unit) return this.halt(one, before, dt, unit);
+    one.way = [one.to];
+    this.pace(one, far, clamp(6 * far, 160 * unit, 1500 * unit), dt, unit);
+  }
+  // The nearest free place above the line, else after, before or below it. None if the screen is too small.
+  spot(one, brain, area, unit) {
+    const { what } = this.aside,
+      { wide, near } = what,
+      { aside, above, below } = brain.apart(what, unit),
+      room = brain.room(area, unit),
+      others = [brain.dodge?.to || brain, ...this.behind.filter((other) => other !== one).map((other) => other.to || other)],
+      steps = Array.from({ length: 40 }, (_, i) => i * 0.25 * GAP * unit),
+      x = clamp(one.x, room.left, Math.max(room.left, room.right)),
+      y = clamp(one.y, room.top, Math.max(room.top, room.bottom)),
+      row = (y) => steps.flatMap((step) => [{ x: x - step, y }, { x: x + step, y }]),
+      places = {
+        above: row(wide.top - above),
+        after: steps.map((step) => ({ x: wide.right + aside + step, y })),
+        before: steps.map((step) => ({ x: wide.left - aside - step, y })),
+        below: row(wide.bottom + below),
+      },
+      all = what.order
+        .flatMap((name) => places[name])
+        .filter((to) => to.x >= room.left && to.x <= room.right && to.y >= room.top && to.y <= room.bottom)
+        .filter((to) => others.every((other) => Math.hypot(other.x - to.x, other.y - to.y) > 0.9 * GAP * unit)),
+      free = (box) => all.find((to) => !brain.hides(to, box, what.gap * unit, unit));
+    return free(wide) || free(near) || null;
   }
 
   follow(one, before, dt, unit) {
@@ -74,19 +132,23 @@ export class Line {
     const left = straight - GAP * unit,
       // While both go on, a moment without any way to go is no reason to stop.
       enough = one.going ? (one.lead > 20 * unit ? -LEEWAY : 0.5) : LEEWAY;
-    if (left <= enough * unit) {
-      one.going = false;
-      one.speed = 0;
-      // At rest it looks out of the picture, a little towards the one before it.
-      const rest = 0.5 * clamp((before.x - one.x) / (40 * unit), -1, 1);
-      one.yaw += turnBy(one.yaw, rest) * (1 - Math.exp(-dt * 7));
-      return;
-    }
-    one.going = true;
+    if (left <= enough * unit) return this.halt(one, before, dt, unit);
     // A little behind it only takes quicker steps; far behind it runs. That goes by the speed of the first one:
     // going by the one before it, each would be quicker than the last.
     const most = 1.35 * this.behind[0].lead + 35 * unit + 4 * Math.max(0, left - 45 * unit),
       wish = Math.min(one.lead + 8 * Math.max(0, left), most, FASTEST * unit);
+    this.pace(one, left, wish, dt, unit);
+  }
+  halt(one, before, dt, unit) {
+    one.going = false;
+    one.speed = 0;
+    // At rest it looks out of the picture, a little towards the one before it.
+    const rest = 0.5 * clamp((before.x - one.x) / (40 * unit), -1, 1);
+    one.yaw += turnBy(one.yaw, rest) * (1 - Math.exp(-dt * 7));
+  }
+  // One picture's worth of its way, of which `left` is left.
+  pace(one, left, wish, dt, unit) {
+    one.going = true;
     one.speed = mix(one.speed, wish, 1 - Math.exp(-dt * 12));
     const go = Math.min(Math.max(0, left), one.speed * dt),
       { x, y } = one;

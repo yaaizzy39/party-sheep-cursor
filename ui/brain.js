@@ -315,9 +315,7 @@ export class Brain {
     }
     if (this.dodge) {
       // It stays there in a pause too, until the pointer is used again.
-      const { x, y } = this.dodge,
-        used = input.down || input.left || input.right || Math.hypot(input.x - x, input.y - y) > LEEWAY * unit;
-      if (!used && !this.lost && !this.stroll && this.may("dodge")) return;
+      if (!this.used(this.dodge, input, unit) && !this.lost && !this.stroll && this.may("dodge")) return;
       this.dodge = null;
       if (this.stroll) return;
       this.going = false;
@@ -326,6 +324,11 @@ export class Brain {
       const { near, gap } = this.typed(unit);
       if (this.hides(this, near, gap * unit, unit)) this.dodge = { to: null, x: input.x, y: input.y };
     }
+  }
+
+  // Whether the user has turned to the pointer again, which was at x, y.
+  used({ x, y }, input, unit) {
+    return !!(input.down || input.left || input.right) || Math.hypot(input.x - x, input.y - y) > LEEWAY * unit;
   }
 
   // Shaking the pointer makes it dizzy, stroking the sheep makes it happy.
@@ -520,23 +523,28 @@ export class Brain {
     // The next lines come below, and so does the list of an input method.
     return { near: upTo(LINE.after), wide: upTo(LINE.ahead), gap: LINE.gap, order: ["above", "after", "before", "below"] };
   }
+  // How far from that the feet are to be for going there: sideways, above and below.
+  apart({ gap }, unit) {
+    const far = (gap + CLEAR.spare) * unit;
+    return { aside: far + EARS * unit, above: far, below: far + TALL * unit };
+  }
   // Goes out of the way of that if need be, and otherwise waits where it is. `state.to` is where it goes.
   clear(state, what, input, dt, unit) {
     if (what && this.hides(state.to || this, what.near, what.gap * unit, unit)) {
       const { near, wide, order } = what,
         room = this.room(input.area, unit),
         gap = what.gap * unit,
-        far = gap + CLEAR.spare * unit,
+        { aside, above, below } = this.apart(what, unit),
         inside = (spot) => ({
           x: clamp(spot.x, room.left, Math.max(room.left, room.right)),
           y: clamp(spot.y, room.top, Math.max(room.top, room.bottom)),
         }),
         x = clamp(this.x, wide.left - BESIDE * unit, wide.right + BESIDE * unit),
         places = {
-          above: { x, y: wide.top - far },
-          below: { x, y: wide.bottom + far + TALL * unit },
-          before: { x: wide.left - far - EARS * unit, y: this.y },
-          after: { x: wide.right + far + EARS * unit, y: this.y },
+          above: { x, y: wide.top - above },
+          below: { x, y: wide.bottom + below },
+          before: { x: wide.left - aside, y: this.y },
+          after: { x: wide.right + aside, y: this.y },
         },
         spots = order.map((name) => inside(places[name])),
         free = (box) => spots.find((spot) => !this.hides(spot, box, gap, unit));

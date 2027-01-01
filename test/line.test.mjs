@@ -139,3 +139,50 @@ test("sets out, walks and stops without stumbling", () => {
     }
   }
 });
+test("keeps off the line that is being typed, also in a pause, and comes back with the pointer", () => {
+  // In the middle, at the top, at the bottom and at both sides of the screen; with the first one in the way or not.
+  for (const [px, py, cx, top, unit] of [[900, 500, 940, 520, 1], [900, 500, 1060, 520, 1], [900, 60, 960, 60, 1], [900, 1040, 960, 1040, 1], [60, 500, 100, 520, 1], [1860, 500, 1700, 520, 1], [900, 500, 1000, 520, 1.5]]) {
+    const brain = new Brain({ x: px, y: py, area }, unit),
+      line = new Line(),
+      go = (seconds, more = () => ({})) => {
+        for (let i = 0; i < seconds * 60; i++) {
+          brain.step(1 / 60, { x: px, y: py, left: 0, right: 0, middle: 0, down: false, wheel: 0, waiting: false, area, ...more(i) }, unit);
+          line.step(brain, 3, area, 1 / 60, unit);
+        }
+      },
+      name = `${px},${py} ${cx},${top}`,
+      clear = () => {
+        const box = { left: cx - 60 * unit, right: cx + 90, top, bottom: top + 20 },
+          all = [brain, ...line.behind];
+        line.behind.forEach((one, i) => {
+          assert.ok(!brain.hides(one, box, 0, unit), `${name} #${i + 2} ${one.x},${one.y}`);
+          assert.ok(one.x > 0 && one.x < 1920 && one.y > 50 && one.y < 1080, name);
+        });
+        for (let a = 1; a < 4; a++) for (let b = 0; b < a; b++) assert.ok(far(all[a], all[b]) > 35 * unit, `${name} ${a} on ${b}`);
+      };
+    go(3);
+    go(3, (i) => ({ keys: i % 10 ? 0 : 1, caret: { x: cx + i / 2, top, bottom: top + 20 } }));
+    clear();
+    const at = line.behind.map(({ x, y }) => [x, y]);
+    go(10);
+    clear();
+    assert.deepEqual(line.behind.map(({ x, y }) => [x, y]), at, name);
+    assert.ok(!line.going && line.aside);
+    go(5, () => ({ x: 960, y: 700 }));
+    assert.ok(!line.aside && !line.going);
+    const all = [brain, ...line.behind];
+    for (let i = 1; i < 4; i++) assert.ok(far(all[i], all[i - 1]) < 66 * unit + 8, name);
+  }
+});
+test("stays in line while typing elsewhere or if that is turned off", () => {
+  for (const [off, top] of [[[], 900], [["dodge"], 520]]) {
+    const brain = new Brain({ x: 900, y: 500, area }, 1),
+      line = new Line();
+    brain.off = off;
+    for (let i = 0; i < 300; i++) {
+      brain.step(1 / 60, { x: 900, y: 500, left: 0, right: 0, middle: 0, down: false, wheel: 0, waiting: false, area, keys: i % 10 ? 0 : 1, caret: { x: 1000, top, bottom: top + 20 } }, 1);
+      line.step(brain, 3, area, 1 / 60, 1);
+      assert.ok(!line.aside);
+    }
+  }
+});
