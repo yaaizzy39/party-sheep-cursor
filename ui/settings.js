@@ -149,6 +149,7 @@ function listOutfits() {
 
 // Who walks behind it: coats and outfits by their names. When one leaves, those after it move up.
 function listParty() {
+  $("loose").disabled = !settings.party.length;
   const all = [["", "なし"], ...Object.entries(COATS).map(([id, { label }]) => [id, label]), ...allOutfits().map(([id, { name }]) => [id, name])];
   $("party").replaceChildren(
     ...Array.from({ length: MOST_BEHIND }, (_, i) => {
@@ -289,11 +290,13 @@ for (const id of ["size", "volume"]) {
     save();
   });
 }
-$("border").checked = settings.border;
-$("border").addEventListener("change", () => {
-  settings.border = $("border").checked;
-  save();
-});
+for (const id of ["border", "loose"]) {
+  $(id).checked = settings[id];
+  $(id).addEventListener("change", () => {
+    settings[id] = $(id).checked;
+    save();
+  });
+}
 function switchOf(name) {
   const box = Object.assign(document.createElement("input"), { type: "checkbox", name, checked: !settings.off.includes(name) });
   box.addEventListener("change", () => {

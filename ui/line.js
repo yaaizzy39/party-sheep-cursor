@@ -12,6 +12,11 @@ const GAP = 66, // from one to the next
   RUN_FROM = 190,
   // A way that is longer than straight ahead by this much is not worth walking, as when the one before it came back.
   DETOUR = { share: 1.6, more: 20 },
+  // When they walk loosely, each has whims that change after so many units of its way: how far it strays from the way
+  // of the one before it, how much room it leaves, how late it sets out, and where it looks at rest.
+  WHIM = { every: [120, 380], stray: 95, gap: [0.9, 2.4], leeway: [5, 110], gaze: 0.8, ease: 90 },
+  CROWDED = 0.72, // of the gap: closer than that they do not stand while they walk loosely
+  STRICT = { dx: 0, dy: 0, gap: 1, leeway: LEEWAY, gaze: 0 },
   OVERLAP = 6, // how much lower one has to be than another until it is painted over that
   // What those behind join in with while they stand. Anything else is for the first one alone.
   TOGETHER = ["idle", "sit", "lieDown", "sleep", "wake", "twirl"],
@@ -28,14 +33,17 @@ export class Line {
     this.now = 0;
     this.did = []; // what the first one did of late
     this.aside = null; // while they keep off the line that is being typed: `what`: that, `x`, `y`: where the pointer was
+    this.room = null; // where they may stray to, while they walk loosely
+    this.random = Math.random;
   }
   get going() {
     return this.behind.some((one) => one.going);
   }
 
-  // `brain` is the first sheep, and `area` the screen that it is on.
-  step(brain, count, area, dt, unit) {
+  // `brain` is the first sheep, and `area` the screen that it is on. `loose`: not quite in line.
+  step(brain, count, area, dt, unit, loose = false) {
     dt = clamp(dt, 0, 0.1);
+    this.room = loose ? brain.room(area, unit) : null;
     this.now += dt;
     this.watch(brain);
     while (this.behind.length > count) this.behind.pop();
@@ -44,7 +52,7 @@ export class Line {
     this.behind.forEach((one, i) => {
       const before = this.behind[i - 1] || brain;
       if (this.aside) this.clear(one, before, brain, area, dt, unit);
-      else this.follow(one, before, dt, unit);
+      else this.follow(one, before, brain, dt, unit);
     });
     this.behind.forEach((one, i) => this.stand(one, i, brain));
     this.sort(brain, unit);
@@ -56,7 +64,7 @@ export class Line {
       edge = 46 * unit,
       fits = (x) => x >= area.left + edge && x <= area.right - edge,
       x = [brain.side, -brain.side].map((side) => last.x + side * GAP * unit).find(fits) ?? last.x;
-    return { x, y: last.y, yaw: 0, speed: 0, going: false, move: "idle", t: 0, steps: 0, way: [] };
+    return { x, y: last.y, yaw: 0, speed: 0, going: false, move: "idle", t: 0, steps: 0, way: [], seen: null, whim: STRICT, left: 0 };
   }
 
   // Notices when one of them hides the line that is being typed. Like the first one, all then stay out of the way,
@@ -65,14 +73,14 @@ export class Line {
     const { last } = brain;
     if (this.aside && (brain.stroll || !brain.may("dodge") || brain.used(this.aside, last, unit))) {
       this.aside = null;
-      for (const one of this.behind) Object.assign(one, { to: null, way: [] });
+      for (const one of this.behind) Object.assign(one, { to: null, way: [], seen: null });
     }
     if (!brain.line || brain.stroll || last.down || !this.behind.length) return;
     const what = brain.typed(unit);
     if (this.aside) this.aside.what = what;
     else if (brain.dodge || this.behind.some((one) => brain.hides(one, what.near, what.gap * unit, unit))) {
       this.aside = { what, x: last.x, y: last.y };
-      for (const one of this.behind) one.way = [];
+      for (const one of this.behind) Object.assign(one, { way: [], seen: null });
     }
   }
   // Goes where it does not hide that line and is not on top of another, or stays if it is fine where it is.
@@ -111,27 +119,95 @@ export class Line {
     return free(wide) || free(near) || null;
   }
 
-  follow(one, before, dt, unit) {
+  // Gets new whims now and then, and melts into them along the way. `gone` is how far it has come since last time.
+  fancy(one, gone) {
+    if (!this.room) {
+      one.whim = STRICT;
+      one.left = 0;
+      return;
+    }
+    const between = ([from, to]) => mix(from, to, this.random());
+    one.left -= gone;
+    if (one.left <= 0) {
+      const way = TAU * this.random(),
+        far = WHIM.stray * Math.sqrt(this.random());
+      one.left = between(WHIM.every);
+      one.wish = { dx: far * Math.cos(way), dy: far * Math.sin(way), gap: between(WHIM.gap), leeway: between(WHIM.leeway), gaze: between([-WHIM.gaze, WHIM.gaze]) };
+    }
+    const k = 1 - Math.exp(-gone / WHIM.ease);
+    one.whim = Object.fromEntries(Object.entries(one.whim).map(([name, value]) => [name, mix(value, one.wish[name], k)]));
+  }
+  // Where it goes to be where the one before it is now, or near that. It does not stray off the screen.
+  trace({ whim: { dx, dy } }, { x, y }, unit) {
+    const { room } = this;
+    if (!room) return { x, y };
+    return {
+      x: clamp(x + dx * unit, Math.min(room.left, x), Math.max(room.right, x)),
+      y: clamp(y + dy * unit, Math.min(room.top, y), Math.max(room.bottom, y)),
+    };
+  }
+
+  // Once the first one has stopped, one that came to stand on another goes to the nearest free place.
+  spread(one, brain, dt, unit) {
+    if (this.behind[0].lead > 5 * unit) {
+      one.to = null;
+      return false;
+    }
+    const others = [brain, ...this.behind.filter((other) => other !== one).map((other) => other.to || other)],
+      free = (to, share) => others.every((other) => Math.hypot(other.x - to.x, other.y - to.y) > share * GAP * unit);
+    if (!one.to) {
+      if (one.going || free(one, CROWDED)) return false;
+      const { room } = this,
+        around = [0.4, 0.8, 1.2, 1.6].flatMap((far) =>
+          Array.from({ length: 12 }, (_, i) => ({ x: one.x + far * GAP * unit * Math.cos((i * TAU) / 12), y: one.y + far * GAP * unit * Math.sin((i * TAU) / 12) })),
+        );
+      one.to = around.find((to) => to.x >= room.left && to.x <= room.right && to.y >= room.top && to.y <= room.bottom && free(to, CROWDED + 0.1));
+      if (!one.to) return false;
+      // It may be content there, though that can be farther from the one before it.
+      one.whim = { ...one.whim, leeway: Math.max(one.whim.leeway, 2.5 * GAP) };
+    }
+    const far = Math.hypot(one.to.x - one.x, one.to.y - one.y);
+    if (far < 0.5 * unit) {
+      one.to = null;
+      return false;
+    }
+    one.way = [one.to];
+    this.pace(one, far, clamp(4 * far, 50 * unit, 120 * unit), dt, unit);
+    return true;
+  }
+
+  follow(one, before, brain, dt, unit) {
     const { way } = one,
-      end = way.at(-1) || one,
-      straight = Math.hypot(before.x - one.x, before.y - one.y);
-    if (Math.hypot(before.x - end.x, before.y - end.y) > 2 * unit) way.push({ x: before.x, y: before.y });
+      end = one.seen || one,
+      straight = Math.hypot(before.x - one.x, before.y - one.y),
+      step = Math.hypot(before.x - end.x, before.y - end.y);
+    if (step > 2 * unit) {
+      this.fancy(one, one.seen ? step / unit : 0);
+      one.seen = { x: before.x, y: before.y };
+      way.push(this.trace(one, before, unit));
+    }
     let long = 0,
       from = one;
     for (const to of way) {
       long += Math.hypot(to.x - from.x, to.y - from.y);
       from = to;
     }
-    if (long > DETOUR.share * straight + DETOUR.more * unit) one.way = [{ x: before.x, y: before.y }];
+    if (long > DETOUR.share * straight + DETOUR.more * unit) {
+      one.way = [this.trace(one, before, unit)];
+      long = Math.hypot(one.way[0].x - one.x, one.way[0].y - one.y);
+    }
 
     // How fast the one before it goes. It takes on that speed, and a little more to catch up.
     const was = one.before || before,
       speed = dt > 0 ? Math.hypot(before.x - was.x, before.y - was.y) / dt : 0;
     one.before = { x: before.x, y: before.y };
     one.lead = mix(one.lead || 0, speed, 1 - Math.exp(-dt * 20));
-    const left = straight - GAP * unit,
+    const spare = straight - one.whim.gap * GAP * unit,
+      // Its way may end somewhat off the one before it.
+      left = this.room ? Math.min(spare, long) : spare,
       // While both go on, a moment without any way to go is no reason to stop.
-      enough = one.going ? (one.lead > 20 * unit ? -LEEWAY : 0.5) : LEEWAY;
+      enough = one.going ? (one.lead > 20 * unit ? -LEEWAY : 0.5) : one.whim.leeway;
+    if (this.room && this.spread(one, brain, dt, unit)) return;
     if (left <= enough * unit) return this.halt(one, before, dt, unit);
     // A little behind it only takes quicker steps; far behind it runs. That goes by the speed of the first one:
     // going by the one before it, each would be quicker than the last.
@@ -143,7 +219,7 @@ export class Line {
     one.going = false;
     one.speed = 0;
     // At rest it looks out of the picture, a little towards the one before it.
-    const rest = 0.5 * clamp((before.x - one.x) / (40 * unit), -1, 1);
+    const rest = 0.5 * clamp((before.x - one.x) / (40 * unit), -1, 1) + one.whim.gaze;
     one.yaw += turnBy(one.yaw, rest) * (1 - Math.exp(-dt * 7));
   }
   // One picture's worth of its way, of which `left` is left.

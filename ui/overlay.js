@@ -115,7 +115,7 @@ async function frame(now) {
       brain.above = NOTICE_TALL / settings.size + topOf(settings.outfit) - 36;
       brain.off = settings.off;
       brain.step(dt, input, settings.size * dpr);
-      line.step(brain, settings.party.length, input.area, dt, settings.size * dpr);
+      line.step(brain, settings.party.length, input.area, dt, settings.size * dpr, settings.loose);
       const at = { ...landmarks(brain.pose, settings.outfit), hit: brain.hit };
       for (const name of brain.events) {
         effects.event(name, at);

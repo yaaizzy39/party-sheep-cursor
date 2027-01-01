@@ -186,3 +186,43 @@ test("stays in line while typing elsewhere or if that is turned off", () => {
     }
   }
 });
+test("walks loosely: off the line, but near, on the screen and not on top of each other", () => {
+  for (const unit of [0.6, 1.5])
+    for (let seed = 1; seed <= 12; seed++) {
+      const brain = new Brain({ x: 300, y: 500, area }, unit),
+        line = new Line(),
+        changes = [0, 0, 0];
+      let n = seed * 7919, off = 0, before = null;
+      line.random = () => (n = (n * 16807) % 2147483647) / 2147483647;
+      const go = (seconds, at) => {
+        for (let i = 0; i < seconds * 60; i++) {
+          const moves = line.behind.map((one) => one.move);
+          brain.step(1 / 60, { left: 0, right: 0, middle: 0, down: false, wheel: 0, waiting: false, area, ...at(i / 60) }, unit);
+          line.step(brain, 3, area, 1 / 60, unit, true);
+          line.behind.forEach((one, k) => {
+            if (moves[k] && moves[k] !== one.move) changes[k]++;
+            assert.ok(one.x > 20 * unit && one.x < 1920 - 20 * unit && one.y > 90 * unit && one.y < 1080, `${seed}: ${one.x},${one.y}`);
+            if (before) assert.ok(far(one, before[k]) < 34 * unit, `${seed}: jumps`);
+          });
+          before = line.behind.map(({ x, y }) => ({ x, y }));
+        }
+      };
+      // Along a straight way, at a walk.
+      go(7, (t) => ({ x: 300 + 200 * t, y: 500 }));
+      off = Math.max(...line.behind.map((one) => Math.abs(one.y - brain.y)));
+      go(3, () => ({ x: 1700, y: 500 }));
+      assert.ok(!line.going);
+      assert.ok(changes.every((count) => count <= 24), `${seed}: ${changes}`);
+      const all = [brain, ...line.behind];
+      for (let a = 1; a < 4; a++) {
+        assert.ok(far(all[a], all[a - 1]) < (2.5 * 66 + 112) * unit, `${seed}: too far`);
+        for (let b = 0; b < a; b++) assert.ok(far(all[a], all[b]) > 40 * unit, `${seed}: ${a} on ${b}, ${far(all[a], all[b]) / unit}`);
+      }
+      assert.ok(off > 8 * unit, `${seed}: in line, ${off} ${unit}`);
+      // Into a corner.
+      go(4, () => ({ x: 1919, y: 1079 }));
+      const at = line.behind.map(({ x, y }) => [x, y]);
+      go(3, () => ({ x: 1919, y: 1079 }));
+      assert.deepEqual(line.behind.map(({ x, y }) => [x, y]), at);
+    }
+});
