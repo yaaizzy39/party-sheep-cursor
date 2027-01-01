@@ -33,6 +33,8 @@ pub struct Settings {
     pub outfit: String,
     /// The colouring to go back to when the outfit is taken off.
     pub plain: Look,
+    /// Who walks behind it: each a coat of ui/coats.js, or an outfit, which begins with "+".
+    pub party: Vec<String>,
     /// Pixels in one of the sheep's units; it is about 95 units tall.
     pub size: f64,
     pub volume: f64,
@@ -56,7 +58,7 @@ impl Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { coat: "classic".into(), fur: String::new(), skin: String::new(), saved: Vec::new(), outfit: String::new(), plain: Look::default(), size: 0.9, volume: 0.4, border: true, off: Vec::new(), hotkey: "Ctrl+Alt+KeyP".into() }
+        Self { coat: "classic".into(), fur: String::new(), skin: String::new(), saved: Vec::new(), outfit: String::new(), plain: Look::default(), party: Vec::new(), size: 0.9, volume: 0.4, border: true, off: Vec::new(), hotkey: "Ctrl+Alt+KeyP".into() }
     }
 }
 
@@ -78,6 +80,8 @@ impl Settings {
         }
         self.saved.retain(|look| !look.fur.is_empty() || !look.skin.is_empty());
         self.saved.truncate(MOST_SAVED);
+        self.party.retain(|name| !name.is_empty());
+        self.party.truncate(crate::party::MOST);
         self
     }
 }
@@ -156,6 +160,14 @@ mod tests {
         let text = r##"{"coat": "classic", "fur": "#445566", "outfit": "old", "plain": {"coat": "night", "fur": "#112233", "skin": ""}}"##;
         let s = serde_json::from_str::<Settings>(text).unwrap().checked();
         assert_eq!((s.outfit.as_str(), s.coat.as_str(), s.fur.as_str()), ("", "night", "#112233"));
+    }
+
+    #[test]
+    fn limits_the_party() {
+        let old = serde_json::from_str::<Settings>("{}").unwrap().checked();
+        assert!(old.party.is_empty());
+        let s = serde_json::from_str::<Settings>(r#"{"party": ["pink", "", "+wizard", "night", "cream"]}"#).unwrap().checked();
+        assert_eq!(s.party, ["pink", "+wizard", "night"]);
     }
 
     #[test]

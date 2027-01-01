@@ -22,6 +22,8 @@ export const ACTIONS = {
   "放っておいた時": {
     sit: ["座る"],
     sleep: ["眠る"],
-    stroll: ["お散歩する", "30 秒ほど操作がないと、歩いたり走ったり、いろいろな動作をしたりします。オフにした動作はしません。全画面表示の間は休みます"],
+    stroll: ["お散歩する", "30 秒ほど操作がないと、歩いたり走ったり、気まぐれに動いたりします。音は出しません。全画面表示の間は休みます"],
   },
 };
+// What it does now and then on a stroll, whatever is set for the same moves above. Turned off as "stroll:roll" and so on.
+export const ON_STROLL = { roll: "でんぐり返し", twirl: "踊る", call: "鳴くまね", type: "キーボード", dizzy: "目を回す" };

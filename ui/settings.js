@@ -1,8 +1,9 @@
 // The settings page. Changes take effect at once.
-import { ACTIONS } from "./actions.js";
+import { ACTIONS, ON_STROLL } from "./actions.js";
 import { readCharacter, readCharacters } from "./character.js";
 import { COATS, coatOf } from "./coats.js";
 import { Effects } from "./effects.js";
+import { MOST_BEHIND } from "./line.js";
 import { MOVES, blend } from "./moves.js";
 import { allOutfits, nameOf, outfitOf, setCharacters, topOf } from "./outfits.js";
 import { drawSheep, landmarks } from "./sheep.js";
@@ -144,6 +145,39 @@ function listOutfits() {
   $("outfits").replaceChildren(...boxes);
 }
 
+// ---- The party ----
+
+// Who walks behind it: coats and outfits by their names. When one leaves, those after it move up.
+function listParty() {
+  const all = [["", "なし"], ...Object.entries(COATS).map(([id, { label }]) => [id, label]), ...allOutfits().map(([id, { name }]) => [id, name])];
+  $("party").replaceChildren(
+    ...Array.from({ length: MOST_BEHIND }, (_, i) => {
+      const label = document.createElement("label"),
+        select = Object.assign(document.createElement("select"), { disabled: i > settings.party.length });
+      select.append(...all.map(([id, name]) => new Option(name, id)));
+      select.value = settings.party[i] || "";
+      select.addEventListener("change", () => {
+        settings.party[i] = select.value;
+        settings.party = settings.party.filter(Boolean);
+        listParty();
+        $("party").querySelectorAll("select")[i].focus();
+        save();
+      });
+      label.append(`${i + 2} 番目`, select);
+      return label;
+    }),
+  );
+}
+// Without those whose files are gone.
+function checkParty() {
+  const left = settings.party.filter((id) => COATS[id] || outfitOf(id));
+  if (left.length < settings.party.length) {
+    settings.party = left;
+    save();
+  }
+  listParty();
+}
+
 // ---- Characters from files ----
 
 const noteCharacter = (text, wrong = false) => {
@@ -157,6 +191,7 @@ async function removeCharacter(name, { id, name: label }) {
   try {
     await invoke("remove_character", { id });
     await loadCharacters();
+    checkParty();
     wear("");
     listOutfits();
     $("outfits").querySelector("input").focus();
@@ -181,6 +216,7 @@ async function addCharacters(files) {
     }
   if (added.length) {
     await loadCharacters();
+    listParty();
     // It puts on what has just come.
     wear(nameOf(added.at(-1)));
     listOutfits();
@@ -220,7 +256,9 @@ try {
   await loadCharacters();
   // Its file is gone.
   if (settings.outfit && !outfitOf(settings.outfit)) wear("");
+  checkParty();
 } catch (error) {
+  listParty();
   noteCharacter(`追加したキャラを読めませんでした: ${error}`, true);
 }
 listOutfits();
@@ -256,23 +294,40 @@ $("border").addEventListener("change", () => {
   settings.border = $("border").checked;
   save();
 });
+function switchOf(name) {
+  const box = Object.assign(document.createElement("input"), { type: "checkbox", name, checked: !settings.off.includes(name) });
+  box.addEventListener("change", () => {
+    settings.off = settings.off.filter((other) => other !== name);
+    if (!box.checked) settings.off.push(name);
+    save();
+  });
+  return box;
+}
+// What it does on a stroll, in one row below the switch of the stroll itself.
+function pastimes(stroll) {
+  const row = Object.assign(document.createElement("fieldset"), { className: "pastimes", disabled: !stroll.checked });
+  row.append(Object.assign(document.createElement("legend"), { textContent: "お散歩中にすること" }));
+  for (const [name, text] of Object.entries(ON_STROLL)) {
+    const label = document.createElement("label");
+    label.append(switchOf(`stroll:${name}`), text);
+    row.append(label);
+  }
+  stroll.addEventListener("change", () => (row.disabled = !stroll.checked));
+  return row;
+}
 for (const [title, actions] of Object.entries(ACTIONS)) {
   const group = document.createElement("fieldset"),
     legend = Object.assign(document.createElement("legend"), { textContent: title });
   group.append(legend);
   for (const [name, [label, hint]] of Object.entries(actions)) {
     const row = Object.assign(document.createElement("label"), { className: "check" }),
-      box = Object.assign(document.createElement("input"), { type: "checkbox", name, checked: !settings.off.includes(name) }),
+      box = switchOf(name),
       text = document.createElement("span");
     text.append(label);
     if (hint) text.append(Object.assign(document.createElement("small"), { textContent: hint }));
-    box.addEventListener("change", () => {
-      settings.off = settings.off.filter((other) => other !== name);
-      if (!box.checked) settings.off.push(name);
-      save();
-    });
     row.append(box, text);
     group.append(row);
+    if (name === "stroll") group.append(pastimes(box));
   }
   $("actions").append(group);
 }

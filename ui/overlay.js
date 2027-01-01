@@ -1,6 +1,7 @@
 // The small see-through window that the sheep lives in. It moves about the screen together with the sheep.
 import { Brain } from "./brain.js";
 import { Effects } from "./effects.js";
+import { Line } from "./line.js";
 import { Sound } from "./sound.js";
 import { readCharacters } from "./character.js";
 import { coatOf } from "./coats.js";
@@ -14,6 +15,9 @@ const { invoke } = window.__TAURI__.core,
   g = stage.getContext("2d"),
   effects = new Effects(),
   sound = new Sound(),
+  // Those that walk behind it. Each has a window of its own, see party.js.
+  line = new Line(),
+  party = new BroadcastChannel("party"),
   // Where in the window the feet are, as shares of its size.
   FEET = { x: 0.5, y: 0.8 },
   NOTICE_TALL = 76; // pixels over the head that the bubble of a timer takes
@@ -67,12 +71,23 @@ function sight(w, h, unit) {
   return { left: room.left / unit, top: room.top / unit, right: room.right / unit };
 }
 
+// Tells those behind what to show. One that hides what the user is looking at can be seen through.
+function call() {
+  if (!line.behind.length) return;
+  const { last, line: typed, shy } = brain,
+    unit = settings.size * devicePixelRatio,
+    boxes = [{ left: last.x, right: last.x, top: last.y, bottom: last.y }];
+  if (typed) boxes.push(brain.typed(unit).near);
+  if (shy && brain.hold) boxes.push(brain.selection(last).near);
+  party.postMessage(line.behind.map((one) => ({ move: one.move, t: one.t, yaw: one.yaw, veiled: boxes.some((box) => brain.hides(one, box, 0, unit)) })));
+}
+
 // Looks at the pointer, lets the sheep react and puts the window where the sheep is.
 let before = performance.now(),
   drawn = 0;
 async function frame(now) {
   // Quiet moments need fewer pictures.
-  const pace = brain?.going || brain?.hold || brain?.slapping || brain?.move === "type" ? 0 : brain?.move === "sleep" ? 70 : 28;
+  const pace = brain?.going || line.going || brain?.hold || brain?.slapping || brain?.move === "type" ? 0 : brain?.move === "sleep" ? 70 : 28;
   // While hidden it rests, and makes no sound.
   if (shown && now - before >= pace) {
     const dt = Math.min(0.1, (now - before) / 1000),
@@ -86,7 +101,11 @@ async function frame(now) {
       held = !!brain?.grip;
     before = now;
     try {
-      const input = await invoke("tick", { corner, held });
+      const input = await invoke("tick", {
+        corner,
+        held,
+        line: brain && line.behind.length ? { places: line.behind.map(({ x, y }) => [x, y]), order: line.order } : null,
+      });
       if (!brain) {
         brain = new Brain(input, settings.size * dpr);
         invoke("watch_timers").catch(console.error);
@@ -94,6 +113,7 @@ async function frame(now) {
       brain.above = NOTICE_TALL / settings.size + topOf(settings.outfit) - 36;
       brain.off = settings.off;
       brain.step(dt, input, settings.size * dpr);
+      line.step(brain, settings.party.length, input.area, dt, settings.size * dpr);
       const at = { ...landmarks(brain.pose, settings.outfit), hit: brain.hit };
       for (const name of brain.events) {
         effects.event(name, at);
@@ -105,6 +125,7 @@ async function frame(now) {
       if (now - drawn > 24) {
         drawn = now;
         draw();
+        call();
       }
     } catch (error) {
       console.error(error);

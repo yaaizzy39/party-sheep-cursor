@@ -1,5 +1,6 @@
 // Decides what the sheep does: where it goes, which move it plays and how its pose looks right now.
 // Nothing here touches the screen, so test/brain.test.mjs can run it on its own.
+import { ON_STROLL } from "./actions.js";
 import { TAU, VIEW_Y, VIEW_Z, clamp, mix, smooth } from "./space.js";
 import { MOVES, SLAP_AT, blend, clone } from "./moves.js";
 
@@ -41,7 +42,7 @@ const BESIDE = 58, // from the pointer to the sheep's feet, sideways
   // How much of its attention the pointer gets during a move.
   GAZE = { idle: 1, sit: 1, loading: 0.5, walk: 1, run: 1, slapLeft: 1, slapRight: 1, tug: 1 };
 
-// What it does on a stroll and how likely each is. Those that ui/actions.js names can be turned off there.
+// What it does on a stroll and how likely each is. Those in ON_STROLL of ui/actions.js have switches of their own.
 const PASTIMES = { walk: 6, run: 2.5, sit: 1.5, roll: 1.5, twirl: 1, call: 1, type: 0.7, dizzy: 0.4, sleep: 0.5 };
 
 // 0 for a movement to the side, 1 for one up or down.
@@ -629,7 +630,9 @@ export class Brain {
     const { stroll } = this,
       between = (from, to) => mix(from, to, this.random()),
       // It sets out on foot, and does nothing but walking and running twice in a row.
-      able = Object.entries(PASTIMES).filter(([name]) => ["walk", "run"].includes(name) || (stroll.did && name !== stroll.did && this.may(name)));
+      able = Object.entries(PASTIMES).filter(
+        ([name]) => ["walk", "run"].includes(name) || (stroll.did && name !== stroll.did && this.may(name in ON_STROLL ? `stroll:${name}` : name)),
+      );
     let at = this.random() * able.reduce((sum, [, weight]) => sum + weight, 0);
     const [name] = able.find(([, weight]) => (at -= weight) < 0) || able[0];
     stroll.did = name;

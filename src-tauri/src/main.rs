@@ -3,6 +3,7 @@
 mod caret;
 mod characters;
 mod mouse;
+mod party;
 mod settings;
 mod timers;
 
@@ -31,8 +32,9 @@ struct Corner {
 
 /// Called for every picture: moves the sheep's window and tells what the mouse does.
 /// When `held`, the corner is relative to the pointer, and the window follows that between the calls too.
+/// `line` is there if others walk behind it.
 #[tauri::command]
-fn tick(window: WebviewWindow, corner: Option<Corner>, held: bool) -> Result<Mouse, String> {
+fn tick(window: WebviewWindow, corner: Option<Corner>, held: bool, line: Option<party::Line>) -> Result<Mouse, String> {
     static CALLS: AtomicU32 = AtomicU32::new(0);
     let mouse = mouse::look();
     if let Some(Corner { x, y }) = corner {
@@ -43,6 +45,10 @@ fn tick(window: WebviewWindow, corner: Option<Corner>, held: bool) -> Result<Mou
         let front = CALLS.fetch_add(1, Relaxed) % 100 == 0;
         let flags = SWP_NOSIZE | SWP_NOACTIVATE | if front { SET_WINDOW_POS_FLAGS(0) } else { SWP_NOZORDER };
         unsafe { SetWindowPos(handle, Some(HWND_TOPMOST), x, y, 0, 0, flags) }.map_err(|e| e.to_string())?;
+        // A last picture may still come after hiding.
+        if let Some(line) = line.filter(|_| unsafe { IsWindowVisible(handle) }.as_bool()) {
+            party::place(window.app_handle(), &line, front)?;
+        }
     }
     Ok(mouse)
 }
@@ -58,6 +64,7 @@ fn set_settings(app: AppHandle, store: State<Store>, mut next: Settings) -> Resu
     next.hotkey = store.get().hotkey;
     let kept = store.set(&app, next)?;
     mouse::want_keys(kept.wants_keys());
+    party::gather(&app);
     app.emit("settings", kept).map_err(|e| e.to_string())
 }
 
@@ -69,13 +76,13 @@ fn get_characters(app: AppHandle) -> Result<Vec<String>, String> {
 #[tauri::command]
 fn add_character(app: AppHandle, id: String, text: String) -> Result<(), String> {
     characters::add(&app, &id, &text)?;
-    app.emit_to("overlay", "characters", ()).map_err(|e| e.to_string())
+    app.emit("characters", ()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn remove_character(app: AppHandle, id: String) -> Result<(), String> {
     characters::delete(&app, &id)?;
-    app.emit_to("overlay", "characters", ()).map_err(|e| e.to_string())
+    app.emit("characters", ()).map_err(|e| e.to_string())
 }
 
 /// Whether the shortcut is ours. Another program may have taken it first.
@@ -157,6 +164,11 @@ fn open_overlay(app: &AppHandle) -> tauri::Result<()> {
         .focusable(false)
         .additional_browser_args(BROWSER_ARGS)
         .build()?;
+    see_through(&window)
+}
+
+/// Makes a window that is only there to be looked at.
+fn see_through(window: &WebviewWindow) -> tauri::Result<()> {
     // Clicks go through it to whatever lies below.
     window.set_ignore_cursor_events(true)?;
     let handle = HWND(window.hwnd()?.0);
@@ -217,6 +229,7 @@ fn show_sheep(app: &AppHandle, shown: bool) {
     } else {
         mouse::tow(None);
         let _ = window.hide();
+        party::hide(app);
     }
     let _ = app.emit_to("overlay", "shown", shown);
     let _ = app.state::<HideItem>().0.set_text(if shown { "シープくんを隠す" } else { "シープくんを出す" });
@@ -283,6 +296,7 @@ fn main() {
             mouse::watch();
             caret::watch();
             open_overlay(app)?;
+            party::gather(app);
             make_tray(app)?;
             if !hotkey.is_empty() {
                 if let Err(error) = app.global_shortcut().register(hotkey.as_str()) {

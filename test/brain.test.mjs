@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Brain } from "../ui/brain.js";
-import { ACTIONS } from "../ui/actions.js";
+import { ACTIONS, ON_STROLL } from "../ui/actions.js";
 import { MOVES } from "../ui/moves.js";
 import { add, along, project, turned, vec } from "../ui/space.js";
 
@@ -492,12 +492,20 @@ test("strolls about when nobody does anything, and stays on the screen", () => {
   assert.ok(Math.max(...at) - Math.min(...at) > 1000);
 });
 test("on a stroll it leaves out what is turned off, and comes to rest beside the pointer, not on it", () => {
-  const b = strolling(3, ["sit", "sleep", "roll", "twirl", "call", "type", "dizzy"]);
+  const b = strolling(3, ["sit", "sleep", ...Object.keys(ON_STROLL).map((name) => `stroll:${name}`)]);
   const { seen } = run(b, 300, () => {
     if (b.move === "idle" && b.stroll.did) assert.ok(Math.hypot(b.x - 900, b.y - 45 - 500) > 120);
     return {};
   });
   assert.deepEqual([...seen].sort(), ["idle", "run", "walk"]);
+});
+test("what it does on a stroll is set apart from what it does for the user", () => {
+  const names = Object.keys(ON_STROLL),
+    { seen } = run(strolling(7, names), 900);
+  for (const name of names) assert.ok(seen.has(name), name);
+  const b = settled();
+  b.off = ["stroll:roll"];
+  assert.ok(run(b, 1, (t, i) => ({ wheel: i ? 0 : 1 })).seen.has("roll"));
 });
 test("comes back from a stroll at once, whatever it is doing", () => {
   const met = new Set();
